@@ -1,0 +1,1 @@
+ALTER TABLE "user_sessions" ADD COLUMN "absolute_expires_at" timestamp with time zone NOT NULL;
