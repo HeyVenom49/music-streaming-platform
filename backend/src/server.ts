@@ -29,7 +29,7 @@ class ServerRunner {
       this.server.listen(env.PORT, () => {
         logger.info(
           { port: env.PORT, environment: env.NODE_ENV },
-          "Music Streaming Platform API started",
+          "Sonara API started",
         );
       });
     } catch (error) {
