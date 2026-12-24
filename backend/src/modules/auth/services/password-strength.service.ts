@@ -3,7 +3,7 @@ import * as common from "@zxcvbn-ts/language-common";
 import * as english from "@zxcvbn-ts/language-en";
 
 /**  zxcvbn scores 0 (trivial) to 4 (very strong). 3 means "safely unguessable". */
-const MIN_ACCEPTED_SCORE = 3;
+const MIN_ACCEPTED_SCORE = 4;
 
 /**
  * Estimates password strength with zxcvbn, which detects dictionary words,
