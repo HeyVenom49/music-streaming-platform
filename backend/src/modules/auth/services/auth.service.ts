@@ -145,15 +145,23 @@ export class AuthService {
 
     await limiter?.reset(limitKey);
 
-    await this.upgradePasswordHashIfNeeded(
+    // The hash that is stored now (the upgraded one, if the rehash succeeded).
+    const verifiedHash = await this.upgradePasswordHashIfNeeded(
       user.id,
       user.passwordHash,
       input.password,
     );
 
-    const result = await this.deps.db.transaction((tx) =>
-      this.startSession(user, input, tx),
-    );
+    const result = await this.deps.db.transaction(async (tx) => {
+      // A password reset may have committed since we verified. Locking the
+      // row and comparing hashes means a reset's "revoke all sessions" can
+      // never be followed by a session created from the old password.
+      const current = await this.deps.users.lockPasswordHash(user.id, tx);
+      if (current !== verifiedHash) {
+        throw new InvalidCredentialsError();
+      }
+      return this.startSession(user, input, tx);
+    });
 
     this.deps.logger.info(
       { userId: result.user.id, sessionId: result.session.id },
@@ -360,14 +368,20 @@ export class AuthService {
     userId: string,
     currentHash: string,
     password: string,
-  ): Promise<void> {
+  ): Promise<string> {
     try {
-      if (!this.deps.passwords.needsRehash(currentHash)) return;
+      if (!this.deps.passwords.needsRehash(currentHash)) return currentHash;
 
       const newHash = await this.deps.passwords.rehash(password);
-      await this.deps.users.updatePasswordHash(userId, newHash);
+      const replaced = await this.deps.users.replacePasswordHash(
+        userId,
+        currentHash,
+        newHash,
+      );
+      return replaced ? newHash : currentHash;
     } catch (error) {
       this.deps.logger.warn({ err: error, userId }, "Password rehash failed");
+      return currentHash;
     }
   }
 

@@ -5,16 +5,21 @@ import type { TrustedOriginGuard } from "../../../middleware/trusted-origin.js";
 import type { ValidateRequest } from "../../../middleware/validate-request.js";
 import type { AuthController } from "../controllers/auth.controller.js";
 import {
+  forgotPasswordSchema,
   loginSchema,
   registerSchema,
+  resetPasswordSchema,
   sessionIdParamsSchema,
 } from "../validators/auth.validation.js";
 import type { RateLimitGuard } from "../../../middleware/rate-limit.js";
+import type { PasswordResetController } from "../controllers/password-reset.controller.js";
 
 export interface AuthRateLimits {
   login: RateLimitGuard;
   register: RateLimitGuard;
   refresh: RateLimitGuard;
+  forgotPassword: RateLimitGuard;
+  resetPassword: RateLimitGuard;
 }
 
 /** Mounted at /api/v1/auth (the refresh cookie's path depends on it). */
@@ -23,6 +28,7 @@ export class AuthRoutes {
 
   constructor(
     controller: AuthController,
+    passwordReset: PasswordResetController,
     authenticate: Authenticate,
     trustedOrigin: TrustedOriginGuard,
     validate: ValidateRequest,
@@ -42,6 +48,18 @@ export class AuthRoutes {
       limits.login.handle,
       validate.body(loginSchema),
       controller.login,
+    );
+    router.post(
+      "/forgot-password",
+      limits.forgotPassword.handle,
+      validate.body(forgotPasswordSchema),
+      passwordReset.forgotPassword,
+    );
+    router.post(
+      "/reset-password",
+      limits.resetPassword.handle,
+      validate.body(resetPasswordSchema),
+      passwordReset.resetPassword,
     );
 
     // Cookie-authenticated: needs the CSRF origin check.

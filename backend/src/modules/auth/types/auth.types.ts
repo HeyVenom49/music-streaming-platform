@@ -43,6 +43,20 @@ export interface AuthRepository {
     passwordHash: string,
     tx?: DbClient,
   ): Promise<void>;
+
+  /**
+   * Row-locks the user until the tranaction ends and returns the stored
+   * passowrd hash (null if the user is gone). Requires a transaction
+   */
+  lockPasswordHash(userId: string, tx: DbClient): Promise<string | null>;
+
+  /** Compare-and-swap: false if the stored hash is no longer `expectedHash`. */
+  replacePasswordHash(
+    userId: string,
+    expectedHash: string,
+    newHash: string,
+    tx?: DbClient,
+  ): Promise<boolean>;
 }
 
 export interface AuthSession {

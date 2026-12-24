@@ -10,6 +10,10 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import type { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 
+/** Auth requests are a few hundred bytes; anything bigger is abuse. */
+const AUTH_BODY_LIMIT = "16kb";
+const DEFAULT_BODY_LIMIT = "1mb";
+
 export interface AppDependencies {
   logger: Logger;
   healthController: HealthController;
@@ -52,8 +56,12 @@ export class App {
       }),
     );
 
+    // Auth bodies are tiny, so cap them tightly. Must come before the general
+    // parser: once a body is parsed, a later parser skips it.
+    this.express.use("/api/v1/auth", express.json({ limit: AUTH_BODY_LIMIT }));
+
     // Explicit size limit stops oversized bodies from exhausting memory.
-    this.express.use(express.json({ limit: "1mb" }));
+    this.express.use(express.json({ limit: DEFAULT_BODY_LIMIT }));
 
     // Populates req.cookies (needed for the refresh cookie).
     this.express.use(cookieParser());

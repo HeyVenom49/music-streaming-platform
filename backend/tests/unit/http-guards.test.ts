@@ -82,7 +82,7 @@ describe("RefreshCookie", () => {
 
   const setCookieOf = async (isProduction: boolean, path: string) => {
     const response = await request(buildApp(isProduction)).get(path);
-    return (response.headers["set-cookie"] ?? []) as string[];
+    return response.get("Set-Cookie") ?? [];
   };
 
   describe("set", () => {

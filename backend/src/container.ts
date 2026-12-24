@@ -10,22 +10,26 @@ import { TrustedOriginGuard } from "./middleware/trusted-origin.js";
 import { ValidateRequest } from "./middleware/validate-request.js";
 import { RefreshCookie } from "./modules/auth/utils/auth-cookie.js";
 import { AuthController } from "./modules/auth/controllers/auth.controller.js";
+import { HealthController } from "./modules/health/health.controller.js";
+import { PasswordResetController } from "./modules/auth/controllers/password-reset.controller.js";
 import { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { DrizzleAuthRepository } from "./modules/auth/repository/auth.repository.js";
 import { DrizzleAuthSessionRepository } from "./modules/auth/repository/auth-session.repository.js";
 import { DrizzleRefreshTokenRepository } from "./modules/auth/repository/refresh-token.repository.js";
 import { DrizzleAuthCleanupRepository } from "./modules/auth/repository/auth-cleanup.repository.js";
+import { DrizzlePasswordResetRepository } from "./modules/auth/repository/password-reset.repository.js";
 import { AuthService } from "./modules/auth/services/auth.service.js";
 import { AuthSessionService } from "./modules/auth/services/auth-session.service.js";
 import { AuthTokenService } from "./modules/auth/services/auth-token.service.js";
 import { PasswordService } from "./modules/auth/services/password.service.js";
 import { PasswordStrengthService } from "./modules/auth/services/password-strength.service.js";
 import { AuthCleanupService } from "./modules/auth/services/auth-cleanup.service.js";
-import { HealthController } from "./modules/health/health.controller.js";
+import { PasswordResetService } from "./modules/auth/services/password-reset.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard } from "./middleware/rate-limit.js";
 import { RateLimiterFactory } from "./shared/rate-limit/rate-limiter.js";
+import { LogPasswordResetMailer } from "./shared/mail/password-reset-mailer.js";
 
 export interface ContainerDependencies {
   db: Database;
@@ -45,6 +49,9 @@ const MINUTE = 60;
 const LOGIN_WINDOW_SECONDS = 15 * MINUTE;
 const REFRESH_WINDOW_SECONDS = 15 * MINUTE;
 const REGISTER_WINDOW_SECONDS = 60 * MINUTE;
+
+const FORGOT_ACCOUNT_WINDOW_SECONDS = 60 * MINUTE;
+const RESET_WINDOW_SECONDS = 15 * MINUTE;
 
 /**
  * Composition root: the one place where concrete classes are created and
@@ -76,20 +83,47 @@ export function createApp({
 
   const limiters = new RateLimiterFactory(redis, logger);
 
+  const loginAccountLimiter = limiters.create({
+    name: "login-account",
+    points: env.RATE_LIMIT_LOGIN_ACCOUNT_MAX,
+    windowSeconds: LOGIN_WINDOW_SECONDS,
+  });
+
+  // Shared building blocks: both services below use the same instances.
+  const users = new DrizzleAuthRepository(db);
+  const refreshTokens = new DrizzleRefreshTokenRepository(db);
+  const passwords = new PasswordService(new PasswordStrengthService());
+
   const authService = new AuthService({
     db,
-    users: new DrizzleAuthRepository(db),
-    refreshTokens: new DrizzleRefreshTokenRepository(db),
-    passwords: new PasswordService(new PasswordStrengthService()),
+    users,
+    refreshTokens,
+    passwords,
     sessions,
     tokens,
     logger,
     refreshReuseGraceMs: env.REFRESH_REUSE_GRACE_SECONDS * 1000,
-    loginAccountLimiter: limiters.create({
-      name: "login-account",
-      points: env.RATE_LIMIT_LOGIN_ACCOUNT_MAX,
-      windowSeconds: LOGIN_WINDOW_SECONDS,
+    loginAccountLimiter,
+  });
+
+  const passwordResetService = new PasswordResetService({
+    db,
+    users,
+    resets: new DrizzlePasswordResetRepository(db),
+    refreshTokens,
+    sessions,
+    passwords,
+    mailer: new LogPasswordResetMailer(logger),
+    logger,
+    appUrl: env.APP_URL,
+    tokenTtlMs: env.PASSWORD_RESET_TTL_MINUTES * 60_000,
+    requestLimiter: limiters.create({
+      name: "forgot-password-account",
+      points: env.RATE_LIMIT_FORGOT_PASSWORD_ACCOUNT_MAX,
+      windowSeconds: FORGOT_ACCOUNT_WINDOW_SECONDS,
     }),
+    // Same instance as login users: a reset clears the user's login lockout.
+    loginAccountLimiter,
   });
 
   const authRoutes = new AuthRoutes(
@@ -97,6 +131,7 @@ export function createApp({
       authService,
       new RefreshCookie(env.NODE_ENV === "production"),
     ),
+    new PasswordResetController(passwordResetService),
     new Authenticate(tokens, sessions),
     new TrustedOriginGuard(env.CORS_ALLOWED_ORIGINS),
     new ValidateRequest(),
@@ -120,6 +155,20 @@ export function createApp({
           name: "refresh-ip",
           points: env.RATE_LIMIT_REFRESH_IP_MAX,
           windowSeconds: REFRESH_WINDOW_SECONDS,
+        }),
+      ),
+      forgotPassword: new RateLimitGuard(
+        limiters.create({
+          name: "forgot-password-ip",
+          points: env.RATE_LIMIT_FORGOT_PASSWORD_IP_MAX,
+          windowSeconds: LOGIN_WINDOW_SECONDS,
+        }),
+      ),
+      resetPassword: new RateLimitGuard(
+        limiters.create({
+          name: "reset-password-ip",
+          points: env.RATE_LIMIT_RESET_PASSWORD_IP_MAX,
+          windowSeconds: RESET_WINDOW_SECONDS,
         }),
       ),
     },

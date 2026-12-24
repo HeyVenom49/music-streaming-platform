@@ -83,7 +83,7 @@ describe("Auth HTTP API", () => {
       .send({ email: address, password: PASSWORD });
 
   const setCookies = (response: request.Response): string[] =>
-    (response.headers["set-cookie"] ?? []) as string[];
+    response.get("Set-Cookie") ?? [];
 
   /** "refresh_token=value" from a Set-Cookie header, ready to send back. */
   const cookieOf = (response: request.Response): string => {

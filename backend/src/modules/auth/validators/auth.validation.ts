@@ -39,5 +39,17 @@ export const loginSchema = z
 
 export const sessionIdParamsSchema = z.object({ sessionId: z.uuid() }).strict();
 
+export const forgotPasswordSchema = z.object({ email }).strict();
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().min(20).max(128),
+    // Length only; strength is judged by PasswordService.
+    newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
+  })
+  .strict();
+
 export type RegisterBody = z.infer<typeof registerSchema>;
 export type LoginBody = z.infer<typeof loginSchema>;
+export type ForgotPasswordBody = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordBody = z.infer<typeof resetPasswordSchema>;

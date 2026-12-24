@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   hashRateLimitKey,
   RateLimiterFactory,
-} from "../../src/shared/rate-limit/rate-limiter";
+} from "../../src/shared/rate-limit/rate-limiter.js";
 
 function makeLogger() {
   return { error: vi.fn(), warn: vi.fn(), info: vi.fn() };

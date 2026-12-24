@@ -2,8 +2,8 @@ import { Redis } from "ioredis";
 import type { Logger } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { closeRedis, createRedis } from "../../src/config/redis";
-import { RateLimiterFactory } from "../../src/shared/rate-limit/rate-limiter";
+import { closeRedis, createRedis } from "../../src/config/redis.js";
+import { RateLimiterFactory } from "../../src/shared/rate-limit/rate-limiter.js";
 
 const url = process.env.TEST_REDIS_URL;
 const RUN_ID = `it-${process.pid}-${Date.now()}`;

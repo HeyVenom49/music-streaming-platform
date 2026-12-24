@@ -85,3 +85,14 @@ export class SessionNotFoundError extends AppError {
     this.name = "SessionNotFoundError";
   }
 }
+
+export class InvalidResetTokenError extends AppError {
+  constructor() {
+    super(
+      "This reset link is invalid or has expired",
+      400,
+      ErrorCodes.INVALID_RESET_TOKEN,
+    );
+    this.name = "InvalidResetTokenError";
+  }
+}

@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { Database, DbClient } from "../../../config/database.js";
 import { users } from "../../../database/schema/index.js";
@@ -88,6 +88,35 @@ export class DrizzleAuthRepository implements AuthRepository {
     tx: DbClient = this.db,
   ): Promise<void> {
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+  }
+
+  public async lockPasswordHash(
+    userId: string,
+    tx: DbClient,
+  ): Promise<string | null> {
+    const [row] = await tx
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+      .for("update");
+
+    return row?.passwordHash ?? null;
+  }
+
+  public async replacePasswordHash(
+    userId: string,
+    expectedHash: string,
+    newHash: string,
+    tx: DbClient = this.db,
+  ): Promise<boolean> {
+    const updated = await tx
+      .update(users)
+      .set({ passwordHash: newHash })
+      .where(and(eq(users.id, userId), eq(users.passwordHash, expectedHash)))
+      .returning({ id: users.id });
+
+    return updated.length === 1;
   }
 
   /** Turns a unique-constraint violation into a typed, client-friendly error.  */
