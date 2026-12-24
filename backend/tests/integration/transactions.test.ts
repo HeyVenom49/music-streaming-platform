@@ -6,10 +6,10 @@ import { eq } from "drizzle-orm";
 
 import { testDb, closeTestDatabase } from "../setup/database.js";
 
-import { artists } from "../../src/database/schema/artists.schema.js";
-import { tracks } from "../../src/database/schema/tracks.schema.js";
-import { trackArtists } from "../../src/database/schema/track-artists.schema.js";
-import { albums } from "../../src/database/schema/albums.schema.js";
+import { artists } from "../../src/database/schema/catalog/artists.schema.js";
+import { tracks } from "../../src/database/schema/catalog/tracks.schema.js";
+import { trackArtists } from "../../src/database/schema/catalog/track-artists.schema.js";
+import { albums } from "../../src/database/schema/catalog/albums.schema.js";
 
 describe("Database transaction behaviour", () => {
   afterAll(async () => {

@@ -25,6 +25,11 @@ import {
   MAX_PASSWORD_LENGTH,
   type PasswordService,
 } from "./password.service.js";
+import { RateLimitedError } from "../../../shared/errors/rate-limited-error.js";
+import {
+  hashRateLimitKey,
+  type RateLimiter,
+} from "../../../shared/rate-limit/rate-limiter.js";
 
 const MAX_REFRESH_TOKEN_LENGTH = 512;
 
@@ -38,6 +43,8 @@ export interface AuthServiceDependencies {
   logger: Logger;
   /** 0 disables the grace window (strict reuse detection). */
   refreshReuseGraceMs: number;
+  /** Counts failed logins per account. Optional so tests can omit it. */
+  loginAccountLimiter?: RateLimiter;
 }
 
 type RefreshOutcome =
@@ -107,12 +114,23 @@ export class AuthService {
       throw new InvalidCredentialsError();
     }
 
-    const user = await this.deps.users.findByEmail(
-      this.normalizeEmail(input.email),
-    );
+    const email = this.normalizeEmail(input.email);
+    const limiter = this.deps.loginAccountLimiter;
+    // Hashed so the limiter store never holds an email in the clear.
+    const limitKey = hashRateLimitKey(email);
+
+    // Checked before any password work, and also for unknown emails, so
+    // locking does not reveal whether an account exists.
+    if (limiter) {
+      const gate = await limiter.check(limitKey);
+      if (!gate.allowed) throw new RateLimitedError(gate.retryAfterSeconds);
+    }
+
+    const user = await this.deps.users.findByEmail(email);
 
     if (!user) {
       await this.deps.passwords.verifyDummy(input.password);
+      await limiter?.consume(limitKey);
       throw new InvalidCredentialsError();
     }
 
@@ -121,8 +139,11 @@ export class AuthService {
       input.password,
     );
     if (!valid) {
+      await limiter?.consume(limitKey);
       throw new InvalidCredentialsError();
     }
+
+    await limiter?.reset(limitKey);
 
     await this.upgradePasswordHashIfNeeded(
       user.id,
@@ -145,10 +166,12 @@ export class AuthService {
    * Exchanges a refresh token for a new access + refresh token (rotation).
    *
    * - Unknown, revoked or expired token: InvalidSessionError.
-   * - Token already used, outside the grace window: treated as theft.
-   * The whole session is revoked and RefreshTokenReusedError is thrown.
-   * - Token already used, inside the grace window: assumed to be a lost response or a second tab. A new token is issued in the same family.
-   The server stores only hashes, so the earlier replacement cannot be re-sent; both stay valid until used.
+   * - Token already used, outside the grace window: treated as theft. The
+   *   whole session is revoked and RefreshTokenReusedError is thrown.
+   * - Token already used, inside the grace window: assumed to be a lost
+   *   response or a second tab. A new token is issued in the same family.
+   *   The server stores only hashes, so the earlier replacement cannot be
+   *   re-sent; both stay valid until used.
    *
    * @throws InvalidSessionError, RefreshTokenReusedError
    */
@@ -309,6 +332,16 @@ export class AuthService {
     });
 
     this.deps.logger.info({ userId, sessionId }, "Session revoked by user");
+  }
+
+  /** @throws InvalidSessionError if the account no longer exists. */
+  public async getUser(userId: string): Promise<AuthenticatedUser> {
+    const user = await this.deps.users.findById(userId);
+
+    if (!user) {
+      throw new InvalidSessionError();
+    }
+    return user;
   }
 
   // ---------------------------------------------------------------------

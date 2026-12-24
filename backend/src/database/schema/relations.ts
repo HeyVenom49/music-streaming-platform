@@ -1,15 +1,15 @@
 import { relations } from "drizzle-orm";
-import { users } from "./users.schema.js";
-import { userSessions } from "./user-sessions.schema.js";
-import { refreshTokens } from "./refresh_tokens.schema.js";
-import { artists } from "./artists.schema.js";
-import { albums } from "./albums.schema.js";
-import { trackArtists } from "./track-artists.schema.js";
-import { tracks } from "./tracks.schema.js";
-import { trackGenres } from "./track-genres.schema.js";
-import { audioAssets } from "./audio-assets.schema.js";
-import { genres } from "./genres.schema.js";
-import { audioVariants } from "./audio-variants.schema.js";
+import { users } from "./auth/users.schema.js";
+import { userSessions } from "./auth/user-sessions.schema.js";
+import { refreshTokens } from "./auth/refresh-tokens.schema.js";
+import { artists } from "./catalog/artists.schema.js";
+import { albums } from "./catalog/albums.schema.js";
+import { trackArtists } from "./catalog/track-artists.schema.js";
+import { tracks } from "./catalog/tracks.schema.js";
+import { trackGenres } from "./catalog/track-genres.schema.js";
+import { audioAssets } from "./audio/audio-assets.schema.js";
+import { genres } from "./catalog/genres.schema.js";
+import { audioVariants } from "./audio/audio-variants.schema.js";
 
 // Authentication relationships
 

@@ -5,9 +5,9 @@ import { eq, like } from "drizzle-orm";
 import pino from "pino";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refreshTokens } from "../../src/database/schema/refresh_tokens.schema.js";
-import { userSessions } from "../../src/database/schema/user-sessions.schema.js";
-import { users } from "../../src/database/schema/users.schema.js";
+import { refreshTokens } from "../../src/database/schema/auth/refresh-tokens.schema.js";
+import { userSessions } from "../../src/database/schema/auth/user-sessions.schema.js";
+import { users } from "../../src/database/schema/auth/users.schema.js";
 import {
   EmailTakenError,
   InvalidCredentialsError,

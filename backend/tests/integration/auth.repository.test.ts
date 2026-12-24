@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { like } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
-import { users } from "../../src/database/schema/users.schema.js";
+import { users } from "../../src/database/schema/auth/users.schema.js";
 import {
   EmailTakenError,
   UsernameTakenError,

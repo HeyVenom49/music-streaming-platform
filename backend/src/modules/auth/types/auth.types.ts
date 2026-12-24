@@ -265,3 +265,69 @@ export interface SessionSummary {
   lastActiveAt: Date;
   isCurrent: boolean;
 }
+
+/** Batched deletion of auth rows that are no longer needed. */
+export interface AuthCleanupRepository {
+  /**
+   * Deletes up to `limit` sessions that ended before `cutoff` (expired or
+   * revoked). Their refresh tokens are removed by ON DELETE CASCADE.
+   * @returns number of deleted sessions
+   */
+  deleteStaleSessions(cutoff: Date, limit: number): Promise<number>;
+
+  /**
+   * Deletes up to `limit` refresh tokens that expired, were used or were
+   * revoked before `cutoff`.
+   * @returns number of deleted tokens
+   */
+  deleteStaleRefreshTokens(cutoff: Date, limit: number): Promise<number>;
+}
+
+// ---------------------------------------------------------------------------
+// Password reset
+// ---------------------------------------------------------------------------
+
+export interface PasswordResetTokenRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  createdAt: Date;
+  expiresAt: Date;
+  usedAt: Date | null;
+}
+
+export interface NewPasswordResetTokenRecord {
+  userId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  requestIp: string | null;
+}
+
+export interface PasswordResetRepository {
+  create(
+    input: NewPasswordResetTokenRecord,
+    tx?: DbClient,
+  ): Promise<PasswordResetTokenRecord>;
+
+  findByHash(
+    tokenHash: string,
+    tx?: DbClient,
+  ): Promise<PasswordResetTokenRecord | null>;
+
+  /** Row-locks the token until the transaction ends; requires a transaction. */
+  findByHashForUpdate(
+    tokenHash: string,
+    tx: DbClient,
+  ): Promise<PasswordResetTokenRecord | null>;
+
+  /** Compare-and-swap: false if the token was already used. */
+  markUsed(id: string, usedAt: Date, tx?: DbClient): Promise<boolean>;
+
+  /** Cancels every unused token of the user. */
+  invalidateAllForUser(userId: string, at: Date, tx?: DbClient): Promise<void>;
+}
+
+export interface ResetPasswordInput {
+  token: string;
+  newPassword: string;
+}

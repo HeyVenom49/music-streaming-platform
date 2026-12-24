@@ -6,11 +6,19 @@ import { ErrorHandler } from "./middleware/error-handler.js";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 
+import cookieParser from "cookie-parser";
+import cors from "cors";
+import type { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
+
 export interface AppDependencies {
   logger: Logger;
   healthController: HealthController;
+  authRoutes: AuthRoutes;
   notFoundHandler: NotFoundHandler;
   errorHandler: ErrorHandler;
+  corsAllowedOrigins: readonly string[];
+  /** Number of reverse proxies in front of the app; 0 = none. */
+  trustProxy: number;
 }
 
 /**
@@ -23,6 +31,8 @@ export class App {
 
   constructor(private readonly deps: AppDependencies) {
     this.express = express();
+    // Makes req.ip the real client IP when behind N proxies.
+    this.express.set("trust proxy", deps.trustProxy);
     this.registerMiddleware();
     this.registerRoutes();
     this.registerErrorHandling();
@@ -32,8 +42,21 @@ export class App {
     // Security headers first so they apply to every response, including errors.
     this.express.use(helmet());
 
+    // Only our frontend(s) may call the API with credentials (cookies).
+    this.express.use(
+      cors({
+        origin: [...this.deps.corsAllowedOrigins],
+        credentials: true,
+        methods: ["GET", "POST", "DELETE"],
+        maxAge: 600,
+      }),
+    );
+
     // Explicit size limit stops oversized bodies from exhausting memory.
     this.express.use(express.json({ limit: "1mb" }));
+
+    // Populates req.cookies (needed for the refresh cookie).
+    this.express.use(cookieParser());
 
     // Structured request/response logging; also provide `req.log`.
     this.express.use(
@@ -52,6 +75,7 @@ export class App {
 
   private registerRoutes(): void {
     this.express.get("/health", this.deps.healthController.check);
+    this.express.use("/api/v1/auth", this.deps.authRoutes.router);
   }
 
   /** Must run last, in this order: 404 first, then the error handler.*/

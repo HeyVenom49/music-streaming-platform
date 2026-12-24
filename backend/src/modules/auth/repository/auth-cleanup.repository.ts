@@ -1,0 +1,62 @@
+import { inArray, lt, or } from "drizzle-orm";
+
+import type { Database } from "../../../config/database.js";
+import { refreshTokens, userSessions } from "../../../database/schema/index.js";
+import type { AuthCleanupRepository } from "../types/auth.types.js";
+
+/**
+ * Deletes in bounded batches ("DELETE ... WHERE id IN (SELECT ... LIMIT n)")
+ * so a large backlog never locks many rows in one statement.
+ * `lt` on a NULL column is never true, so live rows are not matched.
+ */
+export class DrizzleAuthCleanupRepository implements AuthCleanupRepository {
+  constructor(private readonly db: Database) {}
+
+  public async deleteStaleSessions(
+    cutoff: Date,
+    limit: number,
+  ): Promise<number> {
+    const stale = this.db
+      .select({ id: userSessions.id })
+      .from(userSessions)
+      .where(
+        or(
+          lt(userSessions.expiresAt, cutoff),
+          lt(userSessions.absoluteExpiresAt, cutoff),
+          lt(userSessions.revokedAt, cutoff),
+        ),
+      )
+      .limit(limit);
+
+    const deleted = await this.db
+      .delete(userSessions)
+      .where(inArray(userSessions.id, stale))
+      .returning({ id: userSessions.id });
+
+    return deleted.length;
+  }
+
+  public async deleteStaleRefreshTokens(
+    cutoff: Date,
+    limit: number,
+  ): Promise<number> {
+    const stale = this.db
+      .select({ id: refreshTokens.id })
+      .from(refreshTokens)
+      .where(
+        or(
+          lt(refreshTokens.expiresAt, cutoff),
+          lt(refreshTokens.usedAt, cutoff),
+          lt(refreshTokens.revokedAt, cutoff),
+        ),
+      )
+      .limit(limit);
+
+    const deleted = await this.db
+      .delete(refreshTokens)
+      .where(inArray(refreshTokens.id, stale))
+      .returning({ id: refreshTokens.id });
+
+    return deleted.length;
+  }
+}

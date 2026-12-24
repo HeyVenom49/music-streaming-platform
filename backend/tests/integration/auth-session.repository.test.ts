@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { like } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { userSessions } from "../../src/database/schema/user-sessions.schema.js";
-import { users } from "../../src/database/schema/users.schema.js";
+import { userSessions } from "../../src/database/schema/auth/user-sessions.schema.js";
+import { users } from "../../src/database/schema/auth/users.schema.js";
 import { DrizzleAuthSessionRepository } from "../../src/modules/auth/repository/auth-session.repository.js";
 import type { NewSessionRecord } from "../../src/modules/auth/types/auth.types.js";
 import { closeTestDatabase, testDb } from "../setup/database.js";

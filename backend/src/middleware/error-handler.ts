@@ -3,6 +3,7 @@ import type {} from "pino-http";
 import { type ErrorCode, ErrorCodes } from "../shared/errors/error-codes.js";
 import { ZodError } from "zod";
 import { AppError } from "../shared/errors/app-error.js";
+import { RateLimitedError } from "../shared/errors/rate-limited-error.js";
 
 /** Errors thrown by `express.json()` carry a `type` such as "entity.too.large". */
 interface BodyParserError extends Error {
@@ -58,6 +59,9 @@ export class ErrorHandler {
     }
 
     if (error instanceof AppError && error.isOperational) {
+      if (error instanceof RateLimitedError) {
+        res.setHeader("Retry-After", String(error.retryAfterSeconds));
+      }
       this.send(res, error.statusCode, error.code, error.message);
       return;
     }

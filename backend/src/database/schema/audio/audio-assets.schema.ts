@@ -11,7 +11,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { tracks } from "./tracks.schema.js";
+import { tracks } from "../catalog/tracks.schema.js";
 import { sql } from "drizzle-orm";
 
 export const audioAssetStatusEnum = pgEnum("audio_asset_status", [

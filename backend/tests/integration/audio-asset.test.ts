@@ -3,11 +3,11 @@ import { eq } from "drizzle-orm";
 
 import { testDb, testPool, closeTestDatabase } from "../setup/database.js";
 
-import { artists } from "../../src/database/schema/artists.schema.js";
-import { albums } from "../../src/database/schema/albums.schema.js";
-import { tracks } from "../../src/database/schema/tracks.schema.js";
-import { audioAssets } from "../../src/database/schema/audio-assets.schema.js";
-import { audioVariants } from "../../src/database/schema/audio-variants.schema.js";
+import { artists } from "../../src/database/schema/catalog/artists.schema.js";
+import { albums } from "../../src/database/schema/catalog/albums.schema.js";
+import { tracks } from "../../src/database/schema/catalog/tracks.schema.js";
+import { audioAssets } from "../../src/database/schema/audio/audio-assets.schema.js";
+import { audioVariants } from "../../src/database/schema/audio/audio-variants.schema.js";
 
 describe("Audio assets database constraints", () => {
   let trackId: string;

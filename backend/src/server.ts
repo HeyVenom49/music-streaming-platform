@@ -1,13 +1,13 @@
 import { createServer, type Server } from "node:http";
 
-import { App } from "./app.js";
-import { checkDatabaseConnection, pool } from "./config/database.js";
+import type { App } from "./app.js";
+import { createApp, createJobs } from "./container.js";
+import type { PeriodicJob } from "./shared/jobs/periodic-job.js";
+import { checkDatabaseConnection, db, pool } from "./config/database.js";
+import type { Redis } from "ioredis";
+import { closeRedis, createRedis } from "./config/redis.js";
 import { logger } from "./config/logger.js";
 import { env } from "./config/env.js";
-import { HealthController } from "./modules/health/health.controller.js";
-import { NotFoundHandler } from "./middleware/not-found.js";
-import { ErrorHandler } from "./middleware/error-handler.js";
-
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 /** Owns the HTTP server lifecycle: start, graceful stop, crash handling. */
@@ -15,7 +15,11 @@ class ServerRunner {
   private readonly server: Server;
   private isShuttingDown = false;
 
-  constructor(app: App) {
+  constructor(
+    app: App,
+    private readonly jobs: readonly PeriodicJob[],
+    private readonly redis: Redis | null,
+  ) {
     this.server = createServer(app.express);
   }
 
@@ -28,13 +32,22 @@ class ServerRunner {
 
       this.server.listen(env.PORT, () => {
         logger.info(
-          { port: env.PORT, environment: env.NODE_ENV },
+          {
+            port: env.PORT,
+            environment: env.NODE_ENV,
+            trustProxy: env.TRUST_PROXY,
+            rateLimitStore: this.redis ? "redis" : "memory",
+          },
           "Sonara API started",
         );
+        for (const job of this.jobs) job.start();
       });
     } catch (error) {
       logger.fatal({ err: error }, "Application startup failed");
       await pool.end().catch(() => undefined);
+
+      if (this.redis) await closeRedis(this.redis);
+
       process.exit(1);
     }
   }
@@ -56,9 +69,15 @@ class ServerRunner {
     forceExit.unref(); // the timer alone must not keep the process alive
 
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
+
+    // A running cleanup must finish before the pool closes under it.
+    await Promise.all(this.jobs.map((job) => job.stop()));
+
     await pool.end().catch((err: unknown) => {
       logger.error({ err }, "Failed to close PostgreSQL pool");
     });
+
+    if (this.redis) await closeRedis(this.redis);
 
     process.exit(exitCode);
   }
@@ -80,11 +99,20 @@ class ServerRunner {
 }
 
 /** Composition root: the one place where concrete classes are created. */
-const app = new App({
+const redis = env.REDIS_URL ? createRedis(env.REDIS_URL, logger) : null;
+
+const app = createApp({
+  db,
   logger,
-  healthController: new HealthController(checkDatabaseConnection),
-  notFoundHandler: new NotFoundHandler(),
-  errorHandler: new ErrorHandler(),
+  env,
+  redis,
+  checkDatabase: checkDatabaseConnection,
 });
 
-void new ServerRunner(app).start();
+const backgroundJobs = createJobs({
+  db,
+  logger,
+  env,
+});
+
+void new ServerRunner(app, backgroundJobs, redis).start();

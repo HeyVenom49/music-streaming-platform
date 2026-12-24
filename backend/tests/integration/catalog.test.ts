@@ -6,12 +6,12 @@ import { eq } from "drizzle-orm";
 
 import { testDb, closeTestDatabase } from "../setup/database.js";
 
-import { artists } from "../../src/database/schema/artists.schema.js";
-import { albums } from "../../src/database/schema/albums.schema.js";
-import { tracks } from "../../src/database/schema/tracks.schema.js";
-import { genres } from "../../src/database/schema/genres.schema.js";
-import { trackArtists } from "../../src/database/schema/track-artists.schema.js";
-import { trackGenres } from "../../src/database/schema/track-genres.schema.js";
+import { artists } from "../../src/database/schema/catalog/artists.schema.js";
+import { albums } from "../../src/database/schema/catalog/albums.schema.js";
+import { tracks } from "../../src/database/schema/catalog/tracks.schema.js";
+import { genres } from "../../src/database/schema/catalog/genres.schema.js";
+import { trackArtists } from "../../src/database/schema/catalog/track-artists.schema.js";
+import { trackGenres } from "../../src/database/schema/catalog/track-genres.schema.js";
 
 describe("Music catalog database constraints", () => {
   let artistId: string;
