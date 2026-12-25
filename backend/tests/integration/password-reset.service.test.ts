@@ -296,6 +296,16 @@ describe("PasswordResetService", () => {
       expect(mine.every((t) => t.revokedAt !== null)).toBe(true);
     });
 
+    it("marks the email verified, because the reset proves the inbox", async () => {
+      const id = await userId();
+      expect((await usersRepository.findById(id))?.emailVerified).toBe(false);
+
+      const token = await requestToken();
+      await service.resetPassword({ token, newPassword: NEW_PASSWORD });
+
+      expect((await usersRepository.findById(id))?.emailVerified).toBe(true);
+    });
+
     it("cancels any other outstanding reset links", async () => {
       const token = await requestToken();
       const id = await userId();

@@ -130,6 +130,7 @@ describe("Auth HTTP API", () => {
             email,
             username,
             displayName: "Http Test",
+            emailVerified: false,
           },
           accessToken: expect.any(String),
           accessTokenExpiresAt: expect.any(String),

@@ -96,3 +96,14 @@ export class InvalidResetTokenError extends AppError {
     this.name = "InvalidResetTokenError";
   }
 }
+
+export class InvalidVerificationTokenError extends AppError {
+  constructor() {
+    super(
+      "This verification link is invalid or has expired",
+      400,
+      ErrorCodes.INVALID_VERIFICATION_TOKEN,
+    );
+    this.name = "InvalidVerificationTokenError";
+  }
+}

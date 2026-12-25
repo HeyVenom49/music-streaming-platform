@@ -20,6 +20,12 @@ export const users = pgTable(
 
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
 
+    /** Null until the user proves they own the inbox. */
+    emailVerifiedAt: timestamp("email_verified_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .defaultNow()
       .notNull(),
