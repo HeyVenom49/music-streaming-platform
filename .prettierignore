@@ -1,0 +1,6 @@
+node_modules
+dist
+coverage
+drizzle
+package-lock.json
+backend/src/database/schema
