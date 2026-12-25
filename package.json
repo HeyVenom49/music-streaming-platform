@@ -2,6 +2,9 @@
   "name": "sonara",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "workspaces": [
     "backend",
     "frontend"
@@ -14,6 +17,11 @@
   "scripts": {
     "dev:backend": "npm run dev -w backend",
     "build:backend": "npm run build -w backend",
-    "test:backend": "npm run test -w backend"
+    "test:backend": "npm run test -w backend",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
   }
 }
