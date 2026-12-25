@@ -13,7 +13,7 @@ export interface PasswordResetMailer {
 }
 
 /** A line break in header value would let an attacker inject headers. */
-function assertSingleLine(field: string, value: string): void {
+export function assertSingleLine(field: string, value: string): void {
   if (/[\r\n]/.test(value)) {
     throw new Error(`Invalid ${field}: line breaks are not allowed`);
   }

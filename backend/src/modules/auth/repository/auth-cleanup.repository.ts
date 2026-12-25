@@ -2,6 +2,7 @@ import { inArray, lt, or } from "drizzle-orm";
 
 import type { Database } from "../../../config/database.js";
 import {
+  emailVerificationTokens,
   passwordResetTokens,
   refreshTokens,
   userSessions,
@@ -83,6 +84,29 @@ export class DrizzleAuthCleanupRepository implements AuthCleanupRepository {
       .delete(passwordResetTokens)
       .where(inArray(passwordResetTokens.id, stale))
       .returning({ id: passwordResetTokens.id });
+
+    return deleted.length;
+  }
+
+  public async deleteStaleEmailVerificationTokens(
+    cutoff: Date,
+    limit: number,
+  ): Promise<number> {
+    const stale = this.db
+      .select({ id: emailVerificationTokens.id })
+      .from(emailVerificationTokens)
+      .where(
+        or(
+          lt(emailVerificationTokens.expiresAt, cutoff),
+          lt(emailVerificationTokens.usedAt, cutoff),
+        ),
+      )
+      .limit(limit);
+
+    const deleted = await this.db
+      .delete(emailVerificationTokens)
+      .where(inArray(emailVerificationTokens.id, stale))
+      .returning({ id: emailVerificationTokens.id });
 
     return deleted.length;
   }

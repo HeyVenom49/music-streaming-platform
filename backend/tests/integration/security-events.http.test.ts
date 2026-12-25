@@ -4,7 +4,15 @@ import { Writable } from "node:stream";
 import { like } from "drizzle-orm";
 import pino from "pino";
 import request from "supertest";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { env, type Env } from "../../src/config/env.js";
 import { createApp } from "../../src/container.js";
@@ -198,6 +206,42 @@ describe("Security event logs (HTTP)", () => {
     });
   });
 
+  describe("auth.verification_token_rejected", () => {
+    it("is logged for an unknown verification token, without the token", async () => {
+      const app = build();
+      const token = "unknown-verification-token-0123456789";
+
+      const response = await request(app)
+        .post(`${BASE}/verify-email`)
+        .send({ token });
+
+      expect(response.status).toBe(400);
+      expect(eventNames()).toEqual(["auth.verification_token_rejected"]);
+      expect(raw()).not.toContain(token);
+    });
+  });
+
+  describe("auth.rate_limited on resend", () => {
+    it("logs a resend cap as rate_limited, not as an account lockout", async () => {
+      const app = build({ RATE_LIMIT_RESEND_VERIFICATION_MAX: 1 });
+      const registered = await register(app);
+      expect(registered.status).toBe(201);
+      const accessToken = registered.body.data.accessToken as string;
+      lines = [];
+
+      const resend = () =>
+        request(app)
+          .post(`${BASE}/resend-verification`)
+          .set("Authorization", `Bearer ${accessToken}`);
+
+      await resend().expect(204);
+      const limited = await resend();
+      expect(limited.status).toBe(429);
+      expect(eventNames()).toEqual(["auth.rate_limited"]);
+      expect(eventNames()).not.toContain("auth.account_locked");
+    });
+  });
+
   describe("silence and secrecy", () => {
     it("logs no security event for client validation errors", async () => {
       const app = build();
@@ -217,6 +261,12 @@ describe("Security event logs (HTTP)", () => {
         RATE_LIMIT_LOGIN_IP_MAX: 6,
       });
       await register(app);
+      // Register logs a verification email through the dev-only log transport,
+      // which prints the recipient. Production refuses that transport.
+      await vi.waitFor(() =>
+        expect(raw()).toContain("[dev mail] Email not sent (log transport)"),
+      );
+      lines = [];
       await login(app, WRONG_PASSWORD); // login_failed
       await login(app, WRONG_PASSWORD, `nobody-${email}`); // unknown email
       await login(app, WRONG_PASSWORD); // account_locked

@@ -4,6 +4,7 @@ import { inArray, like } from "drizzle-orm";
 import pino from "pino";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { emailVerificationTokens } from "../../src/database/schema/auth/email-verification-tokens.schema.js";
 import { passwordResetTokens } from "../../src/database/schema/auth/password-reset-tokens.schema.js";
 import { refreshTokens } from "../../src/database/schema/auth/refresh-tokens.schema.js";
 import { userSessions } from "../../src/database/schema/auth/user-sessions.schema.js";
@@ -97,8 +98,23 @@ describe("Auth cleanup", () => {
     return row.id;
   }
 
+  async function verificationToken(
+    overrides: Partial<typeof emailVerificationTokens.$inferInsert> = {},
+  ): Promise<string> {
+    const [row] = await testDb
+      .insert(emailVerificationTokens)
+      .values({
+        userId,
+        tokenHash: randomUUID().replaceAll("-", "").repeat(2),
+        expiresAt: ahead(1),
+        ...overrides,
+      })
+      .returning({ id: emailVerificationTokens.id });
+    return row.id;
+  }
+
   async function survivors(
-    table: "sessions" | "tokens" | "resets",
+    table: "sessions" | "tokens" | "resets" | "verifications",
     ids: string[],
   ) {
     const rows =
@@ -112,10 +128,15 @@ describe("Auth cleanup", () => {
               .select({ id: refreshTokens.id })
               .from(refreshTokens)
               .where(inArray(refreshTokens.id, ids))
-          : await testDb
-              .select({ id: passwordResetTokens.id })
-              .from(passwordResetTokens)
-              .where(inArray(passwordResetTokens.id, ids));
+          : table === "resets"
+            ? await testDb
+                .select({ id: passwordResetTokens.id })
+                .from(passwordResetTokens)
+                .where(inArray(passwordResetTokens.id, ids))
+            : await testDb
+                .select({ id: emailVerificationTokens.id })
+                .from(emailVerificationTokens)
+                .where(inArray(emailVerificationTokens.id, ids));
     return new Set(rows.map((r) => r.id));
   }
 
@@ -313,6 +334,7 @@ describe("Auth cleanup", () => {
         deleteStaleSessions: async () => 0,
         deleteStaleRefreshTokens: async () => 0,
         deleteStalePasswordResetTokens: async () => 3,
+        deleteStaleEmailVerificationTokens: async () => 0,
       };
       const logged = new AuthCleanupService(stub, logger, {
         retentionDays: 7,
@@ -325,11 +347,37 @@ describe("Auth cleanup", () => {
         sessions: 0,
         refreshTokens: 0,
         passwordResetTokens: 3,
+        emailVerificationTokens: 0,
       });
       expect(lines).toHaveLength(1);
       expect(JSON.parse(lines[0])).toMatchObject({
         msg: "Auth cleanup removed stale rows",
         passwordResetTokens: 3,
+      });
+    });
+
+    it("logs when only email verification tokens were removed", async () => {
+      const lines: string[] = [];
+      const logger = pino(
+        { level: "info" },
+        { write: (line: string) => void lines.push(line) },
+      );
+      const stub = {
+        deleteStaleSessions: async () => 0,
+        deleteStaleRefreshTokens: async () => 0,
+        deleteStalePasswordResetTokens: async () => 0,
+        deleteStaleEmailVerificationTokens: async () => 2,
+      };
+
+      const result = await new AuthCleanupService(stub, logger, {
+        retentionDays: 7,
+      }).run();
+
+      expect(result.emailVerificationTokens).toBe(2);
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0])).toMatchObject({
+        msg: "Auth cleanup removed stale rows",
+        emailVerificationTokens: 2,
       });
     });
 
@@ -343,11 +391,66 @@ describe("Auth cleanup", () => {
         deleteStaleSessions: async () => 0,
         deleteStaleRefreshTokens: async () => 0,
         deleteStalePasswordResetTokens: async () => 0,
+        deleteStaleEmailVerificationTokens: async () => 0,
       };
 
       await new AuthCleanupService(stub, logger, { retentionDays: 7 }).run();
 
       expect(lines).toHaveLength(0);
+    });
+  });
+
+  describe("email verification tokens", () => {
+    it("deletes tokens that expired or were spent before the retention period", async () => {
+      const expired = await verificationToken({ expiresAt: ago(9) });
+      const usedLongAgo = await verificationToken({ usedAt: ago(9) });
+      const cancelledLongAgo = await verificationToken({
+        expiresAt: ago(8.9),
+        usedAt: ago(8.8),
+      });
+
+      const result = await service.run();
+
+      expect(result.emailVerificationTokens).toBeGreaterThanOrEqual(3);
+      expect(
+        (
+          await survivors("verifications", [
+            expired,
+            usedLongAgo,
+            cancelledLongAgo,
+          ])
+        ).size,
+      ).toBe(0);
+    });
+
+    it("keeps live tokens and recently ended ones", async () => {
+      const live = await verificationToken();
+      const expiredYesterday = await verificationToken({ expiresAt: ago(1) });
+      const usedYesterday = await verificationToken({ usedAt: ago(1) });
+      const justInsideRetention = await verificationToken({
+        expiresAt: ago(6.9),
+      });
+
+      await service.run();
+
+      const left = await survivors("verifications", [
+        live,
+        expiredYesterday,
+        usedYesterday,
+        justInsideRetention,
+      ]);
+      expect(left.size).toBe(4);
+    });
+
+    it("never deletes an unused, unexpired token, however old it is", async () => {
+      const oldButValid = await verificationToken({
+        createdAt: ago(90),
+        expiresAt: ahead(1),
+      });
+
+      await service.run();
+
+      expect((await survivors("verifications", [oldButValid])).size).toBe(1);
     });
   });
 
@@ -415,6 +518,10 @@ describe("Auth cleanup", () => {
           cutoffs.push(cutoff);
           return 0;
         },
+        deleteStaleEmailVerificationTokens: async (cutoff: Date) => {
+          cutoffs.push(cutoff);
+          return 0;
+        },
       };
       const clocked = new AuthCleanupService(stub, pino({ level: "silent" }), {
         retentionDays: 7,
@@ -423,7 +530,7 @@ describe("Auth cleanup", () => {
       const now = new Date("2026-06-30T12:00:00.000Z");
       await clocked.run(now);
 
-      expect(cutoffs).toHaveLength(3);
+      expect(cutoffs).toHaveLength(4);
       for (const cutoff of cutoffs) {
         expect(cutoff.toISOString()).toBe("2026-06-23T12:00:00.000Z");
       }

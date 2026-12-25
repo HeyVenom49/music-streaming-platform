@@ -16,3 +16,5 @@ export * from "./audio/audio-variants.schema.js";
 export * from "./relations.js";
 
 export * from "./auth/password-reset-tokens.schema.js";
+
+export * from "./auth/email-verification-tokens.schema.js";

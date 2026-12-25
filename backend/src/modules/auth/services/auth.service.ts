@@ -30,6 +30,7 @@ import {
   hashRateLimitKey,
   type RateLimiter,
 } from "../../../shared/rate-limit/rate-limiter.js";
+import type { EmailVerificationService } from "./email-verification.service.js";
 
 const MAX_REFRESH_TOKEN_LENGTH = 512;
 
@@ -45,6 +46,8 @@ export interface AuthServiceDependencies {
   refreshReuseGraceMs: number;
   /** Counts failed logins per account. Optional so tests can omit it. */
   loginAccountLimiter?: RateLimiter;
+  /** Sends the first verification link after sign-up. Optional so tests can omit it. */
+  emailVerification?: Pick<EmailVerificationService, "sendVerification">;
 }
 
 type RefreshOutcome =
@@ -97,6 +100,7 @@ export class AuthService {
       { userId: result.user.id, sessionId: result.session.id },
       "User registered",
     );
+    await this.issueEmailVerification(result.user);
     return result;
   }
 
@@ -362,6 +366,18 @@ export class AuthService {
     return email.trim().toLowerCase();
   }
 
+  /** Best effort: the account is already committed and sign-up must not fail here.*/
+
+  private async issueEmailVerification(user: AuthenticatedUser): Promise<void> {
+    try {
+      await this.deps.emailVerification?.sendVerification(user);
+    } catch (error) {
+      this.deps.logger.error(
+        { err: error, userId: user.id },
+        "Failed to issue email verification",
+      );
+    }
+  }
   /**
    * Re-hashes with current parameters when the stored hash is outdated.
    * Best effort: a failure must never block a valid login.
@@ -415,6 +431,7 @@ export class AuthService {
         email: user.email,
         username: user.username,
         displayName: user.displayName,
+        emailVerified: user.emailVerified,
       },
       session,
       accessToken: access.token,

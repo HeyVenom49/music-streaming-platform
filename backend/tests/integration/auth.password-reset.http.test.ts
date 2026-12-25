@@ -103,8 +103,9 @@ describe("Password reset (HTTP)", () => {
     logLines
       .map((line) => JSON.parse(line) as Record<string, string>)
       .filter((entry) => entry.msg === MAIL_MESSAGE && entry.to === address)
-      // The reset link is the one URL in the plain-text body.
-      .map((entry) => /https?:\/\/\S+/.exec(entry.text)?.[0] ?? "");
+      // Register also logs a verification link; keep only reset links.
+      .map((entry) => /https?:\/\/\S+/.exec(entry.text)?.[0] ?? "")
+      .filter((link) => link.includes("/reset-password#token="));
 
   const tokenFrom = (link: string): string => {
     const [base, token] = link.split("#token=");

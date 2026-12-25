@@ -149,6 +149,8 @@ export class PasswordResetService {
       }
 
       await this.deps.users.updatePasswordHash(user.id, passwordHash, tx);
+      // Completing a reset proves the user controls the inbox.
+      await this.deps.users.markEmailVerified(user.id, now, tx);
       await this.deps.resets.invalidateAllForUser(user.id, now, tx);
       await this.deps.sessions.revokeAllByUserId(user.id, now, tx);
       await this.deps.refreshTokens.revokeAllByUserId(user.id, now, tx);

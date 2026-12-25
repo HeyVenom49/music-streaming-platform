@@ -37,11 +37,14 @@ The startup log prints the active `trustProxy` value.
 | `POST /refresh`         | 60 (15 min)     | none                 |
 | `POST /forgot-password` | 5 (15 min)      | 3 (60 min)           |
 | `POST /reset-password`  | 10 (15 min)     | none                 |
+| `POST /verify-email`    | 10 (15 min)     | none                 |
 
 Signed-in routes (`/me`, `/sessions`, `DELETE /sessions/:id`, `/logout`,
-`/logout-all`) share one allowance **per user**, not per IP: 120 requests per
-minute (`RATE_LIMIT_AUTHENTICATED_MAX`). Requests with an invalid token are
-rejected before this limit and do not use it up.
+`/logout-all`, `/resend-verification`) share one allowance **per user**, not
+per IP: 120 requests per minute (`RATE_LIMIT_AUTHENTICATED_MAX`). Requests
+with an invalid token are rejected before this limit and do not use it up.
+`POST /resend-verification` also has its own per-user cap of 3 per hour
+(`RATE_LIMIT_RESEND_VERIFICATION_MAX`).
 
 Every response under `/api/v1/auth` carries `Cache-Control: no-store`.
 
@@ -75,6 +78,9 @@ Storage:
    identical whether or not the email exists. An unknown email answers a few
    milliseconds faster because it skips the database writes. The email send
    is not awaited, so mail latency does not leak.
+5. **Unverified accounts can use the API.** `emailVerified` is returned on
+   register, login and `/me`, but no route is gated on it yet. Verification
+   proves control of the inbox; it is not an access check.
 
 ## 4. Password reset contract (for the frontend)
 
@@ -95,19 +101,45 @@ Storage:
    tokens, so the user must log in again on every device.
 6. Tokens expire after `PASSWORD_RESET_TTL_MINUTES` (default 30) and are
    single use. Requesting a new link invalidates older ones.
+7. A completed reset also marks the email verified, because it proves the
+   user controls the inbox.
 
-## 5. Production checklist
+## 5. Email verification contract (for the frontend)
+
+1. Register sends a link: `<APP_URL>/verify-email#token=<token>`. The token
+   is in the URL **fragment**, like the reset link.
+2. The frontend page reads the token from `location.hash`, clears it
+   (`history.replaceState`), then sends `POST /api/v1/auth/verify-email`
+   with `{ "token": "..." }`.
+3. Results: `204` success, `400 INVALID_VERIFICATION_TOKEN` (unknown, expired
+   or already used; one message for every cause), `400 VALIDATION_ERROR`,
+   `429 RATE_LIMITED`.
+4. `POST /api/v1/auth/resend-verification` needs a Bearer token and returns
+   `204` both when a new link was sent and when the email was already
+   verified. A new link invalidates older ones.
+5. Links expire after `EMAIL_VERIFICATION_TTL_HOURS` (default 24) and are
+   single use. Only the SHA-256 of a token is stored.
+6. Accounts that existed before this feature shipped were marked verified by
+   the migration. New accounts start unverified. During a migrate-first
+   deploy, the previous app version can still register users against the new
+   schema; those users are unverified, which is harmless while nothing is
+   gated on verification.
+7. Register does not fail if the verification email cannot be sent. The user
+   can ask for a resend.
+
+## 6. Production checklist
 
 - `NODE_ENV=production` refuses to start without `REDIS_URL`, with
   `MAIL_TRANSPORT=log`, with a non-https `APP_URL`, or with placeholder
   secrets.
-- `MAIL_TRANSPORT=log` only prints reset links to the log (dev only).
-  A real provider (SMTP, Resend, SES) must be implemented behind the
-  `PasswordResetMailer` interface before launch.
+- `MAIL_TRANSPORT=log` only prints reset and verification links to the log
+  (dev only). A real provider (SMTP, Resend, SES) must be implemented behind
+  the mail provider interface before launch. Until then, verification mail
+  cannot be delivered in production.
 - Set `TRUST_PROXY` to your hop count (section 1).
 - Set `CORS_ALLOWED_ORIGINS` to your real frontend origin(s).
 
-## 6. Database safety limits
+## 7. Database safety limits
 
 | Variable                  | Default | Purpose                                                                                                                                   |
 | ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -118,7 +150,7 @@ A cancelled statement surfaces as a `500` and an error log line. If you see
 them in normal operation, find the slow query instead of raising the limit.
 Migrations (`drizzle-kit`) use their own connection and are not affected.
 
-## 7. Password hashing capacity
+## 8. Password hashing capacity
 
 | Variable                    | Default | Purpose                                                                                                          |
 | --------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -129,19 +161,20 @@ A `503` means the server is busy and the client may retry shortly. If you see
 them regularly, add instances rather than raising the queue: a longer queue only
 makes every request slower.
 
-## 8. Security events (logs)
+## 9. Security events (logs)
 
 Failures that matter for alerting are logged at `warn` level with a stable
 `event` field. Every line also carries the request id (`req.id`), and every
 event carries the client `ip`. Emails, passwords, tokens and query strings are
 never logged.
 
-| `event`                     | When                                                 | Extra fields                |
-| --------------------------- | ---------------------------------------------------- | --------------------------- |
-| `auth.login_failed`         | Wrong password or unknown email (same line for both) | none                        |
-| `auth.account_locked`       | Login blocked by the per-account limit               | `path`, `retryAfterSeconds` |
-| `auth.rate_limited`         | Any per-IP limit hit                                 | `path`, `retryAfterSeconds` |
-| `auth.reset_token_rejected` | Reset token unknown, expired or already used         | none                        |
+| `event`                            | When                                                 | Extra fields                |
+| ---------------------------------- | ---------------------------------------------------- | --------------------------- |
+| `auth.login_failed`                | Wrong password or unknown email (same line for both) | none                        |
+| `auth.account_locked`              | Login blocked by the per-account limit               | `path`, `retryAfterSeconds` |
+| `auth.rate_limited`                | Any per-IP limit hit                                 | `path`, `retryAfterSeconds` |
+| `auth.reset_token_rejected`        | Reset token unknown, expired or already used         | none                        |
+| `auth.verification_token_rejected` | Verification token unknown, expired or already used  | none                        |
 
 Refresh-token reuse is logged by the auth service ("Refresh token reuse
 detected; session revoked").
@@ -151,7 +184,8 @@ Suggested alerts:
 - Many `auth.login_failed` from one `ip` in a few minutes: credential stuffing.
 - Any `auth.account_locked`: someone is guessing one account (or locking a
   victim out on purpose, see section 3).
-- A spike in `auth.reset_token_rejected`: token guessing.
+- A spike in `auth.reset_token_rejected` or
+  `auth.verification_token_rejected`: token guessing.
 
-`MAIL_TRANSPORT=log` (development only) prints the recipient and reset link to
-the log. Production refuses it.
+`MAIL_TRANSPORT=log` (development only) prints the recipient and the reset or
+verification link to the log. Production refuses it.

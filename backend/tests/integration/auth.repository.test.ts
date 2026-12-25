@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { users } from "../../src/database/schema/auth/users.schema.js";
@@ -48,6 +48,7 @@ describe("DrizzleAuthRepository", () => {
         email: input.email,
         username: input.username,
         displayName: input.displayName,
+        emailVerified: false,
       });
       expect(created).not.toHaveProperty("passwordHash");
     });
@@ -125,6 +126,37 @@ describe("DrizzleAuthRepository", () => {
 
     it("returns null for an unknown id", async () => {
       await expect(repository.findById(randomUUID())).resolves.toBeNull();
+    });
+  });
+
+  describe("markEmailVerified", () => {
+    it("marks an unverified user once and keeps the original time", async () => {
+      const created = await repository.createUser(newUser());
+      expect(created.emailVerified).toBe(false);
+
+      const first = new Date("2026-01-01T00:00:00.000Z");
+      await expect(
+        repository.markEmailVerified(created.id, first),
+      ).resolves.toBe(true);
+      await expect(
+        repository.markEmailVerified(
+          created.id,
+          new Date("2026-02-01T00:00:00.000Z"),
+        ),
+      ).resolves.toBe(false);
+
+      const [row] = await testDb
+        .select({ at: users.emailVerifiedAt })
+        .from(users)
+        .where(eq(users.id, created.id));
+      expect(row?.at?.getTime()).toBe(first.getTime());
+      expect((await repository.findById(created.id))?.emailVerified).toBe(true);
+    });
+
+    it("returns false for an unknown user", async () => {
+      await expect(
+        repository.markEmailVerified(randomUUID(), new Date()),
+      ).resolves.toBe(false);
     });
   });
 
