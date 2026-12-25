@@ -50,7 +50,7 @@ docker build -f backend/Dockerfile -t sonara-api:<tag> .
 ```
 
 The image runs as the non-root `node` user, contains no `.env` and no dev
-tools, and has a built-in healthcheck on `GET /health`.
+tools, and has a built-in healthcheck on `GET /health/live`.
 
 ## 5. Migrate the database (before every deploy)
 
@@ -95,8 +95,11 @@ Never bake secrets into the image or commit them; inject them at run time.
 
 ## 7. Health and shutdown
 
-- `GET /health` returns `200` when the app can reach PostgreSQL, and `503`
-  otherwise.
+- `GET /health/live` returns `200` when the process is running. It does not
+  touch the database, so a database blip does not restart the container.
+  The Docker `HEALTHCHECK` uses this route.
+- `GET /health` and `GET /health/ready` return `200` when the app can reach
+  PostgreSQL, and `503` otherwise. Use these for load-balancer readiness.
 - On `SIGTERM` the server stops accepting requests, finishes in-flight ones,
   stops the cleanup job and closes the connection pools.
 
