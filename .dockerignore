@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.github
+.env
+**/.env
+**/.env.*
+!**/.env.example
+coverage
+docs
+frontend
+*.log
+.DS_Store
