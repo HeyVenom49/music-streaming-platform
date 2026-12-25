@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 
-import { testDb, testPool, closeTestDatabase } from "../setup/database.js";
+import { testDb, closeTestDatabase } from "../setup/database.js";
 
 import { artists } from "../../src/database/schema/catalog/artists.schema.js";
 import { albums } from "../../src/database/schema/catalog/albums.schema.js";

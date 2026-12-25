@@ -64,9 +64,12 @@ describe("AuthService (register & login)", () => {
       sessions,
       tokens: tokenService,
       refreshReuseGraceMs: 10_000,
-      logger: pino({ level: "debug" }, {
-        write: (line: string) => void logLines.push(line),
-      }),
+      logger: pino(
+        { level: "debug" },
+        {
+          write: (line: string) => void logLines.push(line),
+        },
+      ),
     });
 
   let email: string;
@@ -134,7 +137,10 @@ describe("AuthService (register & login)", () => {
 
       await expect(
         tokens.verifyAccessToken(result.accessToken),
-      ).resolves.toEqual({ userId: result.user.id, sessionId: result.session.id });
+      ).resolves.toEqual({
+        userId: result.user.id,
+        sessionId: result.session.id,
+      });
     });
 
     it("stores an argon2 hash, never the password", async () => {
@@ -153,7 +159,9 @@ describe("AuthService (register & login)", () => {
         .from(refreshTokens)
         .where(eq(refreshTokens.sessionId, result.session.id));
 
-      expect(stored?.tokenHash).toBe(tokens.hashRefreshToken(result.refreshToken));
+      expect(stored?.tokenHash).toBe(
+        tokens.hashRefreshToken(result.refreshToken),
+      );
       expect(stored?.tokenHash).not.toBe(result.refreshToken);
       expect(stored?.usedAt).toBeNull();
     });
@@ -215,7 +223,10 @@ describe("AuthService (register & login)", () => {
 
     it("ignores email case and surrounding spaces", async () => {
       await expect(
-        service.login({ email: `  ${email.toUpperCase()} `, password: PASSWORD }),
+        service.login({
+          email: `  ${email.toUpperCase()} `,
+          password: PASSWORD,
+        }),
       ).resolves.toBeDefined();
     });
 
@@ -238,7 +249,10 @@ describe("AuthService (register & login)", () => {
         .login({ email, password: `${PASSWORD}-wrong` })
         .catch((e: unknown) => e);
       const unknownEmail = await service
-        .login({ email: `${EMAIL_PREFIX}nobody@example.com`, password: PASSWORD })
+        .login({
+          email: `${EMAIL_PREFIX}nobody@example.com`,
+          password: PASSWORD,
+        })
         .catch((e: unknown) => e);
 
       expect(wrongPassword).toBeInstanceOf(InvalidCredentialsError);
@@ -255,10 +269,12 @@ describe("AuthService (register & login)", () => {
     });
 
     it("creates nothing when the login fails", async () => {
-      const userId = (await findUserRow())!.id;
+      const userId = (await findUserRow()).id;
       const before = await countSessionsFor(userId);
 
-      await service.login({ email, password: "wrong-password-123" }).catch(() => {});
+      await service
+        .login({ email, password: "wrong-password-123" })
+        .catch(() => {});
 
       await expect(countSessionsFor(userId)).resolves.toBe(before);
     });
@@ -271,7 +287,7 @@ describe("AuthService (register & login)", () => {
         service.login({ email, password: PASSWORD }),
       ).rejects.toBeInstanceOf(SessionLimitReachedError);
 
-      const userId = (await findUserRow())!.id;
+      const userId = (await findUserRow()).id;
       await expect(countSessionsFor(userId)).resolves.toBe(2);
     });
 
@@ -292,7 +308,7 @@ describe("AuthService (register & login)", () => {
         rejected.every((r) => r.reason instanceof SessionLimitReachedError),
       ).toBe(true);
 
-      const userId = (await findUserRow())!.id;
+      const userId = (await findUserRow()).id;
       await expect(countSessionsFor(userId)).resolves.toBe(2);
     });
 
@@ -312,14 +328,16 @@ describe("AuthService (register & login)", () => {
 
       const row = await findUserRow();
       expect(row?.passwordHash).not.toBe(weakerHash);
-      expect(passwords.needsRehash(row!.passwordHash)).toBe(false);
-      await expect(passwords.verify(row!.passwordHash, PASSWORD)).resolves.toBe(true);
+      expect(passwords.needsRehash(row.passwordHash)).toBe(false);
+      await expect(passwords.verify(row.passwordHash, PASSWORD)).resolves.toBe(
+        true,
+      );
     });
 
     it("keeps the hash unchanged when it is already current", async () => {
-      const before = (await findUserRow())!.passwordHash;
+      const before = (await findUserRow()).passwordHash;
       await service.login({ email, password: PASSWORD });
-      expect((await findUserRow())!.passwordHash).toBe(before);
+      expect((await findUserRow()).passwordHash).toBe(before);
     });
   });
 
@@ -355,7 +373,9 @@ describe("AuthService (register & login)", () => {
       const loggedIn = await service
         .login({ email, password: PASSWORD })
         .catch(() => null);
-      await service.login({ email, password: "wrong-password-123" }).catch(() => {});
+      await service
+        .login({ email, password: "wrong-password-123" })
+        .catch(() => {});
 
       const output = logLines.join("\n");
       expect(output).toContain("User registered");

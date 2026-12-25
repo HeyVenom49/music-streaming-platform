@@ -129,7 +129,8 @@ describe("AuthSessionService", () => {
       ["negative touch interval", { touchIntervalMs: -1 }],
     ])("rejects %s", (_name, override) => {
       expect(
-        () => new AuthSessionService(repository, { ...baseConfig, ...override }),
+        () =>
+          new AuthSessionService(repository, { ...baseConfig, ...override }),
       ).toThrow("Invalid auth session configuration");
     });
 
@@ -159,7 +160,12 @@ describe("AuthSessionService", () => {
 
     it("stores provided metadata", async () => {
       const session = await service.createSession(
-        { userId: "u1", ipAddress: "1.2.3.4", userAgent: "ua", deviceName: "d" },
+        {
+          userId: "u1",
+          ipAddress: "1.2.3.4",
+          userAgent: "ua",
+          deviceName: "d",
+        },
         fakeTx,
       );
       expect(session).toMatchObject({
@@ -217,9 +223,9 @@ describe("AuthSessionService", () => {
     });
 
     it("rejects unknown, revoked and expired sessions alike", async () => {
-      await expect(service.getActiveSession(randomUUID())).rejects.toBeInstanceOf(
-        InvalidSessionError,
-      );
+      await expect(
+        service.getActiveSession(randomUUID()),
+      ).rejects.toBeInstanceOf(InvalidSessionError);
 
       const revoked = await service.createSession({ userId: "u1" }, fakeTx);
       await service.revokeSession(revoked.id, new Date());
@@ -288,9 +294,7 @@ describe("AuthSessionService", () => {
         expiresAt: new Date(Date.now() + DAY),
       });
 
-      await service.touchSession(
-        (await repository.findById(session.id))!,
-      );
+      await service.touchSession((await repository.findById(session.id))!);
 
       const updated = await repository.findById(session.id);
       expect(updated?.expiresAt.getTime()).toBe(

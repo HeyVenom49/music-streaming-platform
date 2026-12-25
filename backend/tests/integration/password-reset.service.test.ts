@@ -150,7 +150,7 @@ describe("PasswordResetService", () => {
       .select({ id: users.id })
       .from(users)
       .where(eq(users.email, email));
-    return row!.id;
+    return row.id;
   };
 
   const tokenOf = (mail: PasswordResetEmail): string => {
@@ -164,7 +164,7 @@ describe("PasswordResetService", () => {
     const before = sent.length;
     await service.requestReset(email, "203.0.113.5");
     await vi.waitFor(() => expect(sent.length).toBe(before + 1));
-    return tokenOf(sent[sent.length - 1]!);
+    return tokenOf(sent[sent.length - 1]);
   };
 
   const rowsOf = async (id: string) =>
@@ -178,7 +178,10 @@ describe("PasswordResetService", () => {
   describe("requestReset", () => {
     it("sends nothing and stores nothing for an unknown email", async () => {
       await expect(
-        service.requestReset(`${EMAIL_PREFIX}ghost-${randomUUID()}@example.com`, null),
+        service.requestReset(
+          `${EMAIL_PREFIX}ghost-${randomUUID()}@example.com`,
+          null,
+        ),
       ).resolves.toBeUndefined();
 
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -188,18 +191,18 @@ describe("PasswordResetService", () => {
     it("emails a link and stores only the token's hash", async () => {
       const token = await requestToken();
 
-      expect(sent[0]!.to).toBe(email);
+      expect(sent[0].to).toBe(email);
       expect(token.length).toBeGreaterThanOrEqual(40);
-      expect(sent[0]!.expiresAt.getTime()).toBeGreaterThan(Date.now());
-      expect(sent[0]!.expiresAt.getTime()).toBeLessThanOrEqual(
+      expect(sent[0].expiresAt.getTime()).toBeGreaterThan(Date.now());
+      expect(sent[0].expiresAt.getTime()).toBeLessThanOrEqual(
         Date.now() + TTL_MS,
       );
 
       const rows = await rowsOf(await userId());
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.tokenHash).toBe(sha256(token));
+      expect(rows[0].tokenHash).toBe(sha256(token));
       expect(JSON.stringify(rows)).not.toContain(token);
-      expect(rows[0]!.requestIp).toBe("203.0.113.5");
+      expect(rows[0].requestIp).toBe("203.0.113.5");
     });
 
     it("treats email case and spacing as the same account", async () => {
@@ -224,7 +227,9 @@ describe("PasswordResetService", () => {
       build();
 
       for (let i = 0; i < 4; i++) {
-        await expect(service.requestReset(email, null)).resolves.toBeUndefined();
+        await expect(
+          service.requestReset(email, null),
+        ).resolves.toBeUndefined();
       }
       await vi.waitFor(() => expect(sent).toHaveLength(2));
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -283,9 +288,7 @@ describe("PasswordResetService", () => {
       expect(sessionRows.length).toBeGreaterThanOrEqual(2);
       expect(sessionRows.every((s) => s.revokedAt !== null)).toBe(true);
 
-      await expect(
-        auth.refresh(second.refreshToken),
-      ).rejects.toThrow();
+      await expect(auth.refresh(second.refreshToken)).rejects.toThrow();
       const tokenRows = await testDb.select().from(refreshTokens);
       const mine = tokenRows.filter((t) =>
         sessionRows.some((s) => s.id === t.sessionId),

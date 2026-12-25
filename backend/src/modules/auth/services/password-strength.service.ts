@@ -2,7 +2,7 @@ import { ZxcvbnFactory, type ZxcvbnResult } from "@zxcvbn-ts/core";
 import * as common from "@zxcvbn-ts/language-common";
 import * as english from "@zxcvbn-ts/language-en";
 
-/**  zxcvbn scores 0 (trivial) to 4 (very strong). 3 means "safely unguessable". */
+/**  zxcvbn scores 0 (trivial) to 4 (very strong). 4 rejects patterns like name+year+symbols. */
 const MIN_ACCEPTED_SCORE = 4;
 
 /**

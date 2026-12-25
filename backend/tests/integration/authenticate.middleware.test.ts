@@ -58,7 +58,7 @@ describe("Authenticate middleware", () => {
         passwordHash: "hash",
       })
       .returning({ id: users.id });
-    userId = user!.id;
+    userId = user.id;
 
     const session = await testDb.transaction((tx) =>
       sessions.createSession({ userId }, tx),

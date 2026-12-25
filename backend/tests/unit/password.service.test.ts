@@ -17,19 +17,21 @@ describe("PasswordService", () => {
 
   describe("password policy", () => {
     it("rejects passwords shorter than the minimum", async () => {
-      await expect(service.hash("a".repeat(MIN_PASSWORD_LENGTH - 1))).rejects.toBeInstanceOf(
-        PasswordPolicyError,
-      );
+      await expect(
+        service.hash("a".repeat(MIN_PASSWORD_LENGTH - 1)),
+      ).rejects.toBeInstanceOf(PasswordPolicyError);
     });
 
     it("rejects passwords longer than the maximum", async () => {
-      await expect(service.hash(`${STRONG} `.repeat(10).slice(0, MAX_PASSWORD_LENGTH + 1))).rejects.toBeInstanceOf(
-        PasswordPolicyError,
-      );
+      await expect(
+        service.hash(`${STRONG} `.repeat(10).slice(0, MAX_PASSWORD_LENGTH + 1)),
+      ).rejects.toBeInstanceOf(PasswordPolicyError);
     });
 
     it("rejects long but common passwords", async () => {
-      await expect(service.hash("password123456")).rejects.toThrow("Password is too weak");
+      await expect(service.hash("password123456")).rejects.toThrow(
+        "Password is too weak",
+      );
     });
 
     it("rejects passwords built from the user's own details", async () => {
@@ -66,12 +68,17 @@ describe("PasswordService", () => {
     });
 
     it("uses a unique salt per hash", async () => {
-      const [a, b] = await Promise.all([service.hash(STRONG), service.hash(STRONG)]);
+      const [a, b] = await Promise.all([
+        service.hash(STRONG),
+        service.hash(STRONG),
+      ]);
       expect(a).not.toBe(b);
     });
 
     it("throws a non-operational 500 for a corrupt stored hash", async () => {
-      const error = await service.verify("not-a-hash", STRONG).catch((e: unknown) => e);
+      const error = await service
+        .verify("not-a-hash", STRONG)
+        .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(AppError);
       expect(error).toMatchObject({ statusCode: 500, isOperational: false });
@@ -102,13 +109,14 @@ describe("PasswordService", () => {
     });
 
     it("throws a non-operational 500 for a corrupt hash", () => {
-      expect.assertions(2);
+      let thrown: unknown;
       try {
         service.needsRehash("not-a-hash");
       } catch (error) {
-        expect(error).toBeInstanceOf(AppError);
-        expect(error).toMatchObject({ statusCode: 500, isOperational: false });
+        thrown = error;
       }
+      expect(thrown).toBeInstanceOf(AppError);
+      expect(thrown).toMatchObject({ statusCode: 500, isOperational: false });
     });
   });
 

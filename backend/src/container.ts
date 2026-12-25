@@ -27,9 +27,10 @@ import { AuthCleanupService } from "./modules/auth/services/auth-cleanup.service
 import { PasswordResetService } from "./modules/auth/services/password-reset.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
-import { RateLimitGuard } from "./middleware/rate-limit.js";
+import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
 import { RateLimiterFactory } from "./shared/rate-limit/rate-limiter.js";
-import { LogPasswordResetMailer } from "./shared/mail/password-reset-mailer.js";
+import { createMailProvider } from "./shared/mail/mail-provider.js";
+import { ProviderPasswordResetMailer } from "./shared/mail/password-reset-mailer.js";
 
 export interface ContainerDependencies {
   db: Database;
@@ -52,6 +53,8 @@ const REGISTER_WINDOW_SECONDS = 60 * MINUTE;
 
 const FORGOT_ACCOUNT_WINDOW_SECONDS = 60 * MINUTE;
 const RESET_WINDOW_SECONDS = 15 * MINUTE;
+
+const AUTHENTICATED_WINDOW_SECONDS = MINUTE;
 
 /**
  * Composition root: the one place where concrete classes are created and
@@ -92,7 +95,17 @@ export function createApp({
   // Shared building blocks: both services below use the same instances.
   const users = new DrizzleAuthRepository(db);
   const refreshTokens = new DrizzleRefreshTokenRepository(db);
-  const passwords = new PasswordService(new PasswordStrengthService());
+  const passwords = new PasswordService(new PasswordStrengthService(), {
+    concurrency: env.PASSWORD_HASH_CONCURRENCY,
+    maxQueue: env.PASSWORD_HASH_MAX_QUEUE,
+  });
+  if (env.NODE_ENV !== "test") {
+    void passwords
+      .warmUp()
+      .catch((err: unknown) =>
+        logger.warn({ err }, "Password hash warm-up failed"),
+      );
+  }
 
   const authService = new AuthService({
     db,
@@ -113,7 +126,7 @@ export function createApp({
     refreshTokens,
     sessions,
     passwords,
-    mailer: new LogPasswordResetMailer(logger),
+    mailer: new ProviderPasswordResetMailer(createMailProvider(env, logger)),
     logger,
     appUrl: env.APP_URL,
     tokenTtlMs: env.PASSWORD_RESET_TTL_MINUTES * 60_000,
@@ -122,7 +135,7 @@ export function createApp({
       points: env.RATE_LIMIT_FORGOT_PASSWORD_ACCOUNT_MAX,
       windowSeconds: FORGOT_ACCOUNT_WINDOW_SECONDS,
     }),
-    // Same instance as login users: a reset clears the user's login lockout.
+    // Same instance as login uses: a reset clears the user's login lockout.
     loginAccountLimiter,
   });
 
@@ -170,6 +183,14 @@ export function createApp({
           points: env.RATE_LIMIT_RESET_PASSWORD_IP_MAX,
           windowSeconds: RESET_WINDOW_SECONDS,
         }),
+      ),
+      authenticated: new RateLimitGuard(
+        limiters.create({
+          name: "authenticated-user",
+          points: env.RATE_LIMIT_AUTHENTICATED_MAX,
+          windowSeconds: AUTHENTICATED_WINDOW_SECONDS,
+        }),
+        byUser,
       ),
     },
   );

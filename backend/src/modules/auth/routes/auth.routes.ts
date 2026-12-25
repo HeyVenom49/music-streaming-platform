@@ -20,6 +20,7 @@ export interface AuthRateLimits {
   refresh: RateLimitGuard;
   forgotPassword: RateLimitGuard;
   resetPassword: RateLimitGuard;
+  authenticated: RateLimitGuard;
 }
 
 /** Mounted at /api/v1/auth (the refresh cookie's path depends on it). */
@@ -72,14 +73,17 @@ export class AuthRoutes {
       controller.refresh,
     );
 
-    // Bearer-authenticated
-    router.post("/logout", authenticate.handle, controller.logout);
-    router.post("/logout-all", authenticate.handle, controller.logoutAll);
-    router.get("/me", authenticate.handle, controller.me);
-    router.get("/sessions", authenticate.handle, controller.listSessions);
+    // Bearer-authenticated. The rate limit runs after authenticate: it is
+    // counted per user, so only valid tokens use up allowance.
+    const bearer = [authenticate.handle, limits.authenticated.handle];
+
+    router.post("/logout", ...bearer, controller.logout);
+    router.post("/logout-all", ...bearer, controller.logoutAll);
+    router.get("/me", ...bearer, controller.me);
+    router.get("/sessions", ...bearer, controller.listSessions);
     router.delete(
       "/sessions/:sessionId",
-      authenticate.handle,
+      ...bearer,
       validate.params(sessionIdParamsSchema),
       controller.revokeSession,
     );

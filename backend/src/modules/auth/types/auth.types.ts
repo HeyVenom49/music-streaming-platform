@@ -295,6 +295,14 @@ export interface AuthCleanupRepository {
    * @returns number of deleted tokens
    */
   deleteStaleRefreshTokens(cutoff: Date, limit: number): Promise<number>;
+
+  /**
+   * Deletes up to `limit` password reset tokens that expired or were used
+   * (or invalidated) before `cutoff`. Unused, unexpired tokens are never
+   * matched.
+   * @returns number of deleted tokens
+   */
+  deleteStalePasswordResetTokens(cutoff: Date, limit: number): Promise<number>;
 }
 
 // ---------------------------------------------------------------------------

@@ -32,6 +32,31 @@ const envSchema = z
     // Only required by the test suite.
     TEST_DATABASE_URL: postgresUrl.optional(),
 
+    // Connection pool size per app instance.
+    DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+
+    // PostgreSQL cancels any statement running longer than this, so a stuck
+    // query cannot hold a pooled connection (and row locks) indefinitely.
+    DB_STATEMENT_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(300_000)
+      .default(10_000),
+
+    PASSWORD_HASH_CONCURRENCY: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(16)
+      .default(2),
+    PASSWORD_HASH_MAX_QUEUE: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1000)
+      .default(50),
+
     // Access tokens (JWT, HS256). Generate a secret: openssl rand -base64 48
     JWT_ACCESS_SECRET: z.string().min(32),
     JWT_ISSUER: z.string().min(1).default("music-streaming-platform"),
@@ -51,7 +76,7 @@ const envSchema = z
       .default(10),
 
     // Login sessions (consumed by AuthSessionService).
-    SESSION_MAX_ACTIVE: z.coerce.number().int().positive().default(5),
+    SESSION_MAX_ACTIVE: z.coerce.number().int().positive().default(10),
     SESSION_ABSOLUTE_TTL_DAYS: z.coerce.number().int().positive().default(30),
     SESSION_INACTIVITY_TTL_DAYS: z.coerce.number().int().positive().default(7),
 
@@ -97,6 +122,13 @@ const envSchema = z
     RATE_LIMIT_LOGIN_ACCOUNT_MAX: z.coerce.number().int().positive().default(5),
     RATE_LIMIT_REGISTER_IP_MAX: z.coerce.number().int().positive().default(5),
     RATE_LIMIT_REFRESH_IP_MAX: z.coerce.number().int().positive().default(60),
+
+    RATE_LIMIT_AUTHENTICATED_MAX: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .default(120),
 
     // Frontend base URL; reset links point here.
     APP_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:5173"),
@@ -159,7 +191,7 @@ const envSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["MAIL_TRANSPORT"],
-        message: "Log trasport would leak reset links into production logs",
+        message: "Log transport would leak reset links into production logs",
       });
     }
 
@@ -180,6 +212,7 @@ function loadEnv(): z.infer<typeof envSchema> {
 
   if (!result.success) {
     // Logger depends on env, so console is the only option here.
+    // oxlint-disable-next-line no-console -- the logger depends on env, so it doesn't exist yet
     console.error(
       "Invalid environment configuration:\n" + z.prettifyError(result.error),
     );

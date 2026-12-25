@@ -57,8 +57,9 @@ describe("registerSchema", () => {
     ["long password", { password: "a".repeat(129) }],
     ["non-string password", { password: 123456789012 }],
   ])("rejects %s", (_name, override) => {
-    expect(registerSchema.safeParse({ ...validRegister, ...override }).success)
-      .toBe(false);
+    expect(
+      registerSchema.safeParse({ ...validRegister, ...override }).success,
+    ).toBe(false);
   });
 
   it("rejects unknown keys", () => {
@@ -138,9 +139,13 @@ describe("ValidateRequest middleware", () => {
   app.post("/register", validate.body(registerSchema), (req, res) => {
     res.json({ received: req.body });
   });
-  app.get("/sessions/:sessionId", validate.params(sessionIdParamsSchema), (req, res) => {
-    res.json({ sessionId: req.params.sessionId });
-  });
+  app.get(
+    "/sessions/:sessionId",
+    validate.params(sessionIdParamsSchema),
+    (req, res) => {
+      res.json({ sessionId: req.params.sessionId });
+    },
+  );
   app.use(errorHandler.handle);
 
   it("passes the parsed (normalised) body to the handler", async () => {

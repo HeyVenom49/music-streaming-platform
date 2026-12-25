@@ -31,7 +31,7 @@ describe("DrizzlePasswordResetRepository", () => {
         passwordHash: "hash",
       })
       .returning({ id: users.id });
-    return user!.id;
+    return user.id;
   }
 
   function record(
@@ -76,7 +76,9 @@ describe("DrizzlePasswordResetRepository", () => {
     });
 
     it("stores the requesting IP", async () => {
-      const created = await repository.create(record({ requestIp: "2001:db8::1" }));
+      const created = await repository.create(
+        record({ requestIp: "2001:db8::1" }),
+      );
 
       const [row] = await testDb
         .select({ ip: passwordResetTokens.requestIp })
@@ -153,7 +155,9 @@ describe("DrizzlePasswordResetRepository", () => {
       expect(
         (await repository.findByHash(spent.tokenHash))?.usedAt?.getTime(),
       ).toBe(firstUse.getTime());
-      expect((await repository.findByHash(stranger.tokenHash))?.usedAt).toBeNull();
+      expect(
+        (await repository.findByHash(stranger.tokenHash))?.usedAt,
+      ).toBeNull();
     });
   });
 

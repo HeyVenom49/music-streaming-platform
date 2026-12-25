@@ -91,7 +91,7 @@ describe("Auth HTTP API", () => {
       c.startsWith("refresh_token="),
     );
     if (!header) throw new Error("No refresh cookie in response");
-    return header.split(";")[0]!;
+    return header.split(";")[0];
   };
 
   const refresh = (
@@ -135,9 +135,9 @@ describe("Auth HTTP API", () => {
           accessTokenExpiresAt: expect.any(String),
         },
       });
-      expect(Date.parse(response.body.data.accessTokenExpiresAt)).toBeGreaterThan(
-        Date.now(),
-      );
+      expect(
+        Date.parse(response.body.data.accessTokenExpiresAt),
+      ).toBeGreaterThan(Date.now());
     });
 
     it("keeps the refresh token out of the body and sets a hardened cookie", async () => {
@@ -192,7 +192,10 @@ describe("Auth HTTP API", () => {
     });
 
     it("rejects an invalid body with field details and no cookie", async () => {
-      const response = await register(app, { username: "x", password: "short" });
+      const response = await register(app, {
+        username: "x",
+        password: "short",
+      });
 
       expect(response.status).toBe(400);
       expect(response.body.error.code).toBe("VALIDATION_ERROR");
@@ -266,7 +269,10 @@ describe("Auth HTTP API", () => {
       const wrongPassword = await request(app)
         .post(`${BASE}/login`)
         .send({ email, password: `${PASSWORD}-wrong` });
-      const unknownEmail = await login(app, `${EMAIL_PREFIX}nobody@example.com`);
+      const unknownEmail = await login(
+        app,
+        `${EMAIL_PREFIX}nobody@example.com`,
+      );
 
       expect(wrongPassword.status).toBe(401);
       expect(wrongPassword.body.error.code).toBe("INVALID_CREDENTIALS");
@@ -447,8 +453,14 @@ describe("Auth HTTP API", () => {
         .set("Authorization", bearer(first))
         .expect(204);
 
-      await request(app).get(`${BASE}/me`).set("Authorization", bearer(first)).expect(401);
-      await request(app).get(`${BASE}/me`).set("Authorization", bearer(second)).expect(401);
+      await request(app)
+        .get(`${BASE}/me`)
+        .set("Authorization", bearer(first))
+        .expect(401);
+      await request(app)
+        .get(`${BASE}/me`)
+        .set("Authorization", bearer(second))
+        .expect(401);
       await request(app)
         .get(`${BASE}/me`)
         .set("Authorization", bearer(stranger))
@@ -470,7 +482,9 @@ describe("Auth HTTP API", () => {
       expect(response.status).toBe(200);
       const { sessions } = response.body.data;
       expect(sessions).toHaveLength(2);
-      expect(sessions.filter((s: { isCurrent: boolean }) => s.isCurrent)).toHaveLength(1);
+      expect(
+        sessions.filter((s: { isCurrent: boolean }) => s.isCurrent),
+      ).toHaveLength(1);
       expect(JSON.stringify(sessions)).not.toContain("refresh");
       expect(first.status).toBe(201);
     });
@@ -492,7 +506,10 @@ describe("Auth HTTP API", () => {
         .expect(204);
 
       await refresh(cookieOf(other)).expect(401);
-      await request(app).get(`${BASE}/me`).set("Authorization", bearer(current)).expect(200);
+      await request(app)
+        .get(`${BASE}/me`)
+        .set("Authorization", bearer(current))
+        .expect(200);
     });
 
     it("clears the cookie when the user revokes their current session", async () => {
@@ -528,7 +545,10 @@ describe("Auth HTTP API", () => {
         expect(response.status).toBe(404);
         expect(response.body.error.code).toBe("NOT_FOUND");
       }
-      await request(app).get(`${BASE}/me`).set("Authorization", bearer(stranger)).expect(200);
+      await request(app)
+        .get(`${BASE}/me`)
+        .set("Authorization", bearer(stranger))
+        .expect(200);
     });
 
     it("rejects a malformed session id", async () => {
@@ -572,11 +592,16 @@ describe("Auth HTTP API", () => {
         .options(`${BASE}/login`)
         .set("Origin", ORIGIN)
         .set("Access-Control-Request-Method", "POST")
-        .set("Access-Control-Request-Headers", "content-type,authorization,x-device-name");
+        .set(
+          "Access-Control-Request-Headers",
+          "content-type,authorization,x-device-name",
+        );
 
       expect(response.status).toBe(204);
       expect(response.headers["access-control-allow-origin"]).toBe(ORIGIN);
-      expect(response.headers["access-control-allow-methods"]).toContain("POST");
+      expect(response.headers["access-control-allow-methods"]).toContain(
+        "POST",
+      );
     });
 
     it("sends security headers and hides the framework", async () => {

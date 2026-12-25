@@ -41,7 +41,7 @@ export class PeriodicJob {
   }
 
   private schedule(): void {
-    this.timer = setTimeout(() => this.tick(), this.intervalMs);
+    this.timer = setTimeout(() => void this.tick(), this.intervalMs);
     this.timer.unref();
   }
 

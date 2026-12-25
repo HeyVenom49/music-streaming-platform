@@ -4,6 +4,7 @@ import { type ErrorCode, ErrorCodes } from "../shared/errors/error-codes.js";
 import { ZodError } from "zod";
 import { AppError } from "../shared/errors/app-error.js";
 import { RateLimitedError } from "../shared/errors/rate-limited-error.js";
+import { SecurityEvents } from "./security-events.js";
 
 /** Errors thrown by `express.json()` carry a `type` such as "entity.too.large". */
 interface BodyParserError extends Error {
@@ -17,10 +18,13 @@ interface BodyParserError extends Error {
  * 1. Zod validation error -> 400
  * 2. Body parser errors -> 400 (bad JSON) / 413 (too large)
  * 3. Operational `AppError`s -> their own status and message
- * 4. Anything else -> logged, generic 500 (details never leak)
+ * 4. Other 4xx http-errors (corrupt compression, unsupported encoding) -> 400 / 415
+ * 5. Anything else -> logged, generic 500 (details never leak)
  */
 export class ErrorHandler {
   /** Arrow property so `this` stays bound when Express invokes it*/
+  private readonly security = new SecurityEvents();
+
   public readonly handle: ErrorRequestHandler = (error, req, res, next) => {
     // Headers already sent: let Express close the connection.
     if (res.headersSent) {
@@ -59,10 +63,28 @@ export class ErrorHandler {
     }
 
     if (error instanceof AppError && error.isOperational) {
+      this.security.report(req, error);
       if (error instanceof RateLimitedError) {
         res.setHeader("Retry-After", String(error.retryAfterSeconds));
       }
       this.send(res, error.statusCode, error.code, error.message);
+      return;
+    }
+
+    // Client errors raised by middleware (http-errors), e.g. body-parser
+    // decompression, charset or encoding failures. They carry a 4xx `status`
+    // but not always a body-parser `type`, so match on the status itself.
+    if (this.isClientHttpError(error)) {
+      if (error.status === 415) {
+        this.send(
+          res,
+          415,
+          ErrorCodes.UNSUPPORTED_MEDIA_TYPE,
+          "Unsupported media type",
+        );
+      } else {
+        this.send(res, 400, ErrorCodes.VALIDATION_ERROR, "Bad request");
+      }
       return;
     }
 
@@ -91,5 +113,17 @@ export class ErrorHandler {
 
   private isBodyParserError(error: unknown): error is BodyParserError {
     return error instanceof Error && "type" in error;
+  }
+
+  private isClientHttpError(
+    error: unknown,
+  ): error is Error & { status: number } {
+    return (
+      error instanceof Error &&
+      "status" in error &&
+      typeof error.status === "number" &&
+      error.status >= 400 &&
+      error.status < 500
+    );
   }
 }

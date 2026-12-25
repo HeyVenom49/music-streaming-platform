@@ -23,7 +23,9 @@ describe("TrustedOriginGuard", () => {
   it.each([ALLOWED, "https://app.example.com"])(
     "lets the allowed origin %s through",
     async (origin) => {
-      const response = await request(app).post("/refresh").set("Origin", origin);
+      const response = await request(app)
+        .post("/refresh")
+        .set("Origin", origin);
       expect(response.status).toBe(200);
     },
   );

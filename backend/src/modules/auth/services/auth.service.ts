@@ -48,8 +48,7 @@ export interface AuthServiceDependencies {
 }
 
 type RefreshOutcome =
-  | { status: "rotated"; result: AuthResult }
-  | { status: "reused" };
+  { status: "rotated"; result: AuthResult } | { status: "reused" };
 
 /**
  * Use cases of the auth module. Combines users, passwords, sessions and
@@ -106,7 +105,11 @@ export class AuthService {
    * Unknown email, wrong password and oversized password all produce the
    * same error and take similar time, so callers cannot probe for accounts.
    *
-   * @throws InvalidCredentialsError, SessionLimitReachedError
+   * Every attempt is counted against the account before any password work
+   * and forgiven on success. Counting only after a failed check would let a
+   * burst of parallel guesses all pass the gate first.
+   *
+   * @throws InvalidCredentialsError, RateLimitedError, SessionLimitReachedError
    */
   public async login(input: LoginInput): Promise<AuthResult> {
     // Cheap guard against feeding huge inputs to the slow hash function.
@@ -119,18 +122,18 @@ export class AuthService {
     // Hashed so the limiter store never holds an email in the clear.
     const limitKey = hashRateLimitKey(email);
 
-    // Checked before any password work, and also for unknown emails, so
-    // locking does not reveal whether an account exists.
+    // Also runs for unknown emails, so locking does not reveal whether an
+    // account exists.
     if (limiter) {
-      const gate = await limiter.check(limitKey);
-      if (!gate.allowed) throw new RateLimitedError(gate.retryAfterSeconds);
+      const gate = await limiter.consume(limitKey);
+      if (!gate.allowed)
+        throw new RateLimitedError(gate.retryAfterSeconds, "account");
     }
 
     const user = await this.deps.users.findByEmail(email);
 
     if (!user) {
       await this.deps.passwords.verifyDummy(input.password);
-      await limiter?.consume(limitKey);
       throw new InvalidCredentialsError();
     }
 
@@ -139,7 +142,6 @@ export class AuthService {
       input.password,
     );
     if (!valid) {
-      await limiter?.consume(limitKey);
       throw new InvalidCredentialsError();
     }
 

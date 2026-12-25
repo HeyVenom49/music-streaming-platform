@@ -46,28 +46,34 @@ describe("Request body limits", () => {
     await closeTestDatabase();
   });
 
-  describe.each([
-    "/register",
-    "/login",
-    "/forgot-password",
-    "/reset-password",
-  ])("POST %s", (path) => {
-    it("refuses a body over the auth limit with 413", async () => {
-      const response = await postJson(build(), `${BASE}${path}`, jsonOfSize(20_000));
+  describe.each(["/register", "/login", "/forgot-password", "/reset-password"])(
+    "POST %s",
+    (path) => {
+      it("refuses a body over the auth limit with 413", async () => {
+        const response = await postJson(
+          build(),
+          `${BASE}${path}`,
+          jsonOfSize(20_000),
+        );
 
-      expect(response.status).toBe(413);
-      expect(response.body.success).toBe(false);
-      expect(response.body.error.code).toBe("PAYLOAD_TOO_LARGE");
-    });
+        expect(response.status).toBe(413);
+        expect(response.body.success).toBe(false);
+        expect(response.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+      });
 
-    it("lets a body just under the limit through to validation", async () => {
-      const response = await postJson(build(), `${BASE}${path}`, jsonOfSize(15_000));
+      it("lets a body just under the limit through to validation", async () => {
+        const response = await postJson(
+          build(),
+          `${BASE}${path}`,
+          jsonOfSize(15_000),
+        );
 
-      // Unknown field -> strict schema -> 400. The point: not 413.
-      expect(response.status).toBe(400);
-      expect(response.body.error.code).toBe("VALIDATION_ERROR");
-    });
-  });
+        // Unknown field -> strict schema -> 400. The point: not 413.
+        expect(response.status).toBe(400);
+        expect(response.body.error.code).toBe("VALIDATION_ERROR");
+      });
+    },
+  );
 
   it("rejects oversized bodies before the rate limiter counts them", async () => {
     const app = build({ RATE_LIMIT_LOGIN_IP_MAX: 1 });
@@ -83,7 +89,11 @@ describe("Request body limits", () => {
   });
 
   it("keeps the larger default limit outside the auth routes", async () => {
-    const response = await postJson(build(), "/api/v1/other", jsonOfSize(20_000));
+    const response = await postJson(
+      build(),
+      "/api/v1/other",
+      jsonOfSize(20_000),
+    );
 
     expect(response.status).toBe(404);
   });

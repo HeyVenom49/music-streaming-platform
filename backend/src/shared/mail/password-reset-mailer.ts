@@ -1,4 +1,5 @@
-import type { Logger } from "pino";
+import type { MailProvider } from "./mail-provider.js";
+import { renderPasswordResetEmail } from "./password-reset-template.js";
 
 export interface PasswordResetEmail {
   to: string;
@@ -6,26 +7,35 @@ export interface PasswordResetEmail {
   expiresAt: Date;
 }
 
-/** Delivery channel for reset links; swap the implementation for a real provider. */
+/** What the auth service needs: deliver a reset link. */
 export interface PasswordResetMailer {
   sendPasswordReset(email: PasswordResetEmail): Promise<void>;
 }
 
-/**
- * Development only: writes the link to the log instead of sending it.
- * env.ts refuses MAIL_TRANSPORT=log in production.
- */
-export class LogPasswordResetMailer implements PasswordResetMailer {
-  constructor(private readonly logger: Logger) {}
+/** A line break in header value would let an attacker inject headers. */
+function assertSingleLine(field: string, value: string): void {
+  if (/[\r\n]/.test(value)) {
+    throw new Error(`Invalid ${field}: line breaks are not allowed`);
+  }
+}
+
+/** Renders the reset email and hands it to whichever MailProvider is configured. */
+export class ProviderPasswordResetMailer implements PasswordResetMailer {
+  constructor(
+    private readonly provider: MailProvider,
+    /** Injectable for tests. */
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   public async sendPasswordReset(email: PasswordResetEmail): Promise<void> {
-    this.logger.warn(
-      {
-        to: email.to,
-        resetUrl: email.resetUrl,
-        expiresAt: email.expiresAt.toISOString(),
-      },
-      "[dev mail] Password reset link",
-    );
+    const { subject, text, html } = renderPasswordResetEmail({
+      resetUrl: email.resetUrl,
+      expiresAt: email.expiresAt,
+      now: this.now(),
+    });
+    assertSingleLine("recipient", email.to);
+    assertSingleLine("subject", subject);
+
+    await this.provider.send({ to: email.to, subject, text, html });
   }
 }

@@ -4,6 +4,7 @@ import { inArray, like } from "drizzle-orm";
 import pino from "pino";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { passwordResetTokens } from "../../src/database/schema/auth/password-reset-tokens.schema.js";
 import { refreshTokens } from "../../src/database/schema/auth/refresh-tokens.schema.js";
 import { userSessions } from "../../src/database/schema/auth/user-sessions.schema.js";
 import { users } from "../../src/database/schema/auth/users.schema.js";
@@ -38,7 +39,7 @@ describe("Auth cleanup", () => {
         passwordHash: "hash",
       })
       .returning({ id: users.id });
-    userId = user!.id;
+    userId = user.id;
   });
 
   afterEach(async () => {
@@ -61,7 +62,7 @@ describe("Auth cleanup", () => {
         ...overrides,
       })
       .returning({ id: userSessions.id });
-    return row!.id;
+    return row.id;
   }
 
   async function token(
@@ -78,20 +79,43 @@ describe("Auth cleanup", () => {
         ...overrides,
       })
       .returning({ id: refreshTokens.id });
-    return row!.id;
+    return row.id;
   }
 
-  async function survivors(table: "sessions" | "tokens", ids: string[]) {
+  async function resetToken(
+    overrides: Partial<typeof passwordResetTokens.$inferInsert> = {},
+  ): Promise<string> {
+    const [row] = await testDb
+      .insert(passwordResetTokens)
+      .values({
+        userId,
+        tokenHash: randomUUID().replaceAll("-", "").repeat(2),
+        expiresAt: ahead(1),
+        ...overrides,
+      })
+      .returning({ id: passwordResetTokens.id });
+    return row.id;
+  }
+
+  async function survivors(
+    table: "sessions" | "tokens" | "resets",
+    ids: string[],
+  ) {
     const rows =
       table === "sessions"
         ? await testDb
             .select({ id: userSessions.id })
             .from(userSessions)
             .where(inArray(userSessions.id, ids))
-        : await testDb
-            .select({ id: refreshTokens.id })
-            .from(refreshTokens)
-            .where(inArray(refreshTokens.id, ids));
+        : table === "tokens"
+          ? await testDb
+              .select({ id: refreshTokens.id })
+              .from(refreshTokens)
+              .where(inArray(refreshTokens.id, ids))
+          : await testDb
+              .select({ id: passwordResetTokens.id })
+              .from(passwordResetTokens)
+              .where(inArray(passwordResetTokens.id, ids));
     return new Set(rows.map((r) => r.id));
   }
 
@@ -138,7 +162,10 @@ describe("Auth cleanup", () => {
     });
 
     it("removes the refresh tokens of deleted sessions (cascade)", async () => {
-      const stale = await session({ expiresAt: ago(10), absoluteExpiresAt: ago(9) });
+      const stale = await session({
+        expiresAt: ago(10),
+        absoluteExpiresAt: ago(9),
+      });
       const orphaned = await token(stale);
 
       await service.run();
@@ -156,7 +183,9 @@ describe("Auth cleanup", () => {
 
       await service.run();
 
-      expect((await survivors("tokens", [expired, used, revoked])).size).toBe(0);
+      expect((await survivors("tokens", [expired, used, revoked])).size).toBe(
+        0,
+      );
       expect((await survivors("sessions", [live])).size).toBe(1);
     });
 
@@ -190,6 +219,135 @@ describe("Auth cleanup", () => {
       await service.run();
 
       expect((await survivors("tokens", [newer])).size).toBe(1);
+    });
+  });
+
+  describe("password reset tokens", () => {
+    it("deletes tokens that expired or were spent before the retention period", async () => {
+      const expired = await resetToken({ expiresAt: ago(9) });
+      const usedLongAgo = await resetToken({ usedAt: ago(9) });
+      // A request that was superseded by a newer one is marked used.
+      const cancelledLongAgo = await resetToken({
+        expiresAt: ago(8.9),
+        usedAt: ago(8.8),
+      });
+
+      const result = await service.run();
+
+      expect(result.passwordResetTokens).toBeGreaterThanOrEqual(3);
+      expect(
+        (await survivors("resets", [expired, usedLongAgo, cancelledLongAgo]))
+          .size,
+      ).toBe(0);
+    });
+
+    it("keeps live tokens and recently ended ones", async () => {
+      const live = await resetToken();
+      const expiredYesterday = await resetToken({ expiresAt: ago(1) });
+      const usedYesterday = await resetToken({ usedAt: ago(1) });
+      const justInsideRetention = await resetToken({ expiresAt: ago(6.9) });
+
+      await service.run();
+
+      const left = await survivors("resets", [
+        live,
+        expiredYesterday,
+        usedYesterday,
+        justInsideRetention,
+      ]);
+      expect(left.size).toBe(4);
+    });
+
+    it("never deletes an unused, unexpired token, however old it is", async () => {
+      const oldButValid = await resetToken({
+        createdAt: ago(90),
+        expiresAt: ahead(1),
+      });
+
+      await service.run();
+
+      expect((await survivors("resets", [oldButValid])).size).toBe(1);
+    });
+
+    it("does not touch the user or their sessions", async () => {
+      const live = await session();
+      await resetToken({ expiresAt: ago(9), usedAt: ago(9) });
+
+      await service.run();
+
+      expect((await survivors("sessions", [live])).size).toBe(1);
+      const [user] = await testDb
+        .select({ id: users.id })
+        .from(users)
+        .where(inArray(users.id, [userId]));
+      expect(user?.id).toBe(userId);
+    });
+
+    it("clears a backlog larger than the batch size", async () => {
+      const batched = new AuthCleanupService(
+        repository,
+        pino({ level: "silent" }),
+        { retentionDays: 7, batchSize: 2 },
+      );
+      const stale = await Promise.all(
+        Array.from({ length: 5 }, () => resetToken({ expiresAt: ago(9) })),
+      );
+      const live = await resetToken();
+
+      const result = await batched.run();
+
+      expect(result.passwordResetTokens).toBeGreaterThanOrEqual(5);
+      expect((await survivors("resets", stale)).size).toBe(0);
+      expect((await survivors("resets", [live])).size).toBe(1);
+    });
+
+    it("logs when only reset tokens were removed", async () => {
+      // A stub keeps this deterministic: stale rows left by other test files
+      // in the shared database cannot trigger the log by accident.
+      const lines: string[] = [];
+      const logger = pino(
+        { level: "info" },
+        { write: (line: string) => void lines.push(line) },
+      );
+      const stub = {
+        deleteStaleSessions: async () => 0,
+        deleteStaleRefreshTokens: async () => 0,
+        deleteStalePasswordResetTokens: async () => 3,
+      };
+      const logged = new AuthCleanupService(stub, logger, {
+        retentionDays: 7,
+        batchSize: 100,
+      });
+
+      const result = await logged.run();
+
+      expect(result).toEqual({
+        sessions: 0,
+        refreshTokens: 0,
+        passwordResetTokens: 3,
+      });
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0])).toMatchObject({
+        msg: "Auth cleanup removed stale rows",
+        passwordResetTokens: 3,
+      });
+    });
+
+    it("stays silent when nothing was removed", async () => {
+      const lines: string[] = [];
+      const logger = pino(
+        { level: "info" },
+        { write: (line: string) => void lines.push(line) },
+      );
+      const stub = {
+        deleteStaleSessions: async () => 0,
+        deleteStaleRefreshTokens: async () => 0,
+        deleteStalePasswordResetTokens: async () => 0,
+      };
+
+      await new AuthCleanupService(stub, logger, { retentionDays: 7 }).run();
+
+      expect(lines).toHaveLength(0);
     });
   });
 
@@ -253,17 +411,19 @@ describe("Auth cleanup", () => {
           cutoffs.push(cutoff);
           return 0;
         },
+        deleteStalePasswordResetTokens: async (cutoff: Date) => {
+          cutoffs.push(cutoff);
+          return 0;
+        },
       };
-      const clocked = new AuthCleanupService(
-        stub,
-        pino({ level: "silent" }),
-        { retentionDays: 7 },
-      );
+      const clocked = new AuthCleanupService(stub, pino({ level: "silent" }), {
+        retentionDays: 7,
+      });
 
       const now = new Date("2026-06-30T12:00:00.000Z");
       await clocked.run(now);
 
-      expect(cutoffs).toHaveLength(2);
+      expect(cutoffs).toHaveLength(3);
       for (const cutoff of cutoffs) {
         expect(cutoff.toISOString()).toBe("2026-06-23T12:00:00.000Z");
       }
