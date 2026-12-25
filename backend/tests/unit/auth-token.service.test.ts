@@ -67,9 +67,9 @@ describe("AuthTokenService", () => {
       ["fractional access ttl", { accessTtlSeconds: 1.5 }],
       ["zero refresh ttl", { refreshTtlDays: 0 }],
     ])("rejects %s", (_name, override) => {
-      expect(
-        () => new AuthTokenService({ ...config, ...override }),
-      ).toThrow("Invalid auth token configuration");
+      expect(() => new AuthTokenService({ ...config, ...override })).toThrow(
+        "Invalid auth token configuration",
+      );
     });
   });
 

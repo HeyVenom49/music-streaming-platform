@@ -8,13 +8,11 @@ import type {
   RefreshTokenRepository,
   ResetPasswordInput,
 } from "../types/auth.types.js";
-import { PasswordService } from "./password.service.js";
-import { AuthSessionService } from "./auth-session.service.js";
-import { PasswordResetMailer } from "../../../shared/mail/password-reset-mailer.js";
-import {
-  hashRateLimitKey,
-  RateLimiter,
-} from "../../../shared/rate-limit/rate-limiter.js";
+import type { PasswordService } from "./password.service.js";
+import type { AuthSessionService } from "./auth-session.service.js";
+import type { PasswordResetMailer } from "../../../shared/mail/password-reset-mailer.js";
+import type { RateLimiter } from "../../../shared/rate-limit/rate-limiter.js";
+import { hashRateLimitKey } from "../../../shared/rate-limit/rate-limiter.js";
 import { InvalidResetTokenError } from "../errors/auth.errors.js";
 
 const MAX_TOKEN_LENGTH = 128;

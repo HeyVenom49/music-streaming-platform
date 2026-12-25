@@ -129,10 +129,12 @@ describe("AuthService (refresh, logout, sessions)", () => {
       expect(next.user.id).toBe(first.user.id);
       expect(next.session.id).toBe(first.session.id);
       expect(next.user).not.toHaveProperty("passwordHash");
-      await expect(tokens.verifyAccessToken(next.accessToken)).resolves.toEqual({
-        userId: first.user.id,
-        sessionId: first.session.id,
-      });
+      await expect(tokens.verifyAccessToken(next.accessToken)).resolves.toEqual(
+        {
+          userId: first.user.id,
+          sessionId: first.session.id,
+        },
+      );
     });
 
     it("marks the old token used and links it to the new one in the same family", async () => {
@@ -151,8 +153,9 @@ describe("AuthService (refresh, logout, sessions)", () => {
       for (let i = 0; i < 3; i++) {
         current = await service.refresh(current.refreshToken);
       }
-      await expect(tokens.verifyAccessToken(current.accessToken)).resolves
-        .toBeDefined();
+      await expect(
+        tokens.verifyAccessToken(current.accessToken),
+      ).resolves.toBeDefined();
       await expect(tokenRowsOf(first.session.id)).resolves.toHaveLength(4);
     });
 
@@ -169,8 +172,8 @@ describe("AuthService (refresh, logout, sessions)", () => {
         .select()
         .from(userSessions)
         .where(eq(userSessions.id, first.session.id));
-      expect(after!.lastActiveAt.getTime()).toBeGreaterThan(
-        before!.lastActiveAt.getTime(),
+      expect(after.lastActiveAt.getTime()).toBeGreaterThan(
+        before.lastActiveAt.getTime(),
       );
     });
   });
@@ -346,8 +349,9 @@ describe("AuthService (refresh, logout, sessions)", () => {
       await expect(service.refresh(second.refreshToken)).rejects.toBeInstanceOf(
         InvalidSessionError,
       );
-      await expect(service.refresh(stranger.refreshToken)).resolves
-        .toBeDefined();
+      await expect(
+        service.refresh(stranger.refreshToken),
+      ).resolves.toBeDefined();
     });
   });
 
@@ -361,7 +365,7 @@ describe("AuthService (refresh, logout, sessions)", () => {
       expect(list.filter((s) => s.isCurrent).map((s) => s.id)).toEqual([
         second.session.id,
       ]);
-      expect(Object.keys(list[0]!).sort()).toEqual(
+      expect(Object.keys(list[0]).sort()).toEqual(
         [
           "createdAt",
           "deviceName",
@@ -402,8 +406,9 @@ describe("AuthService (refresh, logout, sessions)", () => {
       await expect(
         service.revokeSession(first.user.id, stranger.session.id),
       ).rejects.toBeInstanceOf(SessionNotFoundError);
-      await expect(service.refresh(stranger.refreshToken)).resolves
-        .toBeDefined();
+      await expect(
+        service.refresh(stranger.refreshToken),
+      ).resolves.toBeDefined();
     });
 
     it("reports an unknown session as not found", async () => {
