@@ -51,7 +51,12 @@ export class App {
       pinoHttp({
         logger: this.deps.logger,
         // Health probes would otherwise flood the logs.
-        autoLogging: { ignore: (req) => req.url === "/health" },
+        autoLogging: {
+          ignore: (req) =>
+            req.url === "/health" ||
+            req.url === "/health/live" ||
+            req.url === "/health/ready",
+        },
         // Log only what's useful; skip headers and the other noise.
         serializers: {
           req: (req: SerializedRequest) => ({
@@ -91,6 +96,8 @@ export class App {
   }
 
   private registerRoutes(): void {
+    this.express.get("/health/live", this.deps.healthController.live);
+    this.express.get("/health/ready", this.deps.healthController.check);
     this.express.get("/health", this.deps.healthController.check);
     this.express.use("/api/v1/auth", this.deps.authRoutes.router);
   }
