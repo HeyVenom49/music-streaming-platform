@@ -121,8 +121,16 @@ describe("RateLimiterFactory (memory backend)", () => {
 
   it("limiters with different names do not share counters", async () => {
     const { factory } = makeFactory();
-    const a = factory.create({ name: uniqueName(), points: 1, windowSeconds: 60 });
-    const b = factory.create({ name: uniqueName(), points: 1, windowSeconds: 60 });
+    const a = factory.create({
+      name: uniqueName(),
+      points: 1,
+      windowSeconds: 60,
+    });
+    const b = factory.create({
+      name: uniqueName(),
+      points: 1,
+      windowSeconds: 60,
+    });
 
     await a.consume("k");
     expect((await a.consume("k")).allowed).toBe(false);

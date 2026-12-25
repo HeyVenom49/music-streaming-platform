@@ -1,14 +1,15 @@
 import express, { type Express } from "express";
-import type { Logger } from "pino";
-import { HealthController } from "./modules/health/health.controller.js";
-import { NotFoundHandler } from "./middleware/not-found.js";
-import { ErrorHandler } from "./middleware/error-handler.js";
+import type { Logger, SerializedRequest, SerializedResponse } from "pino";
+import type { HealthController } from "./modules/health/health.controller.js";
+import type { NotFoundHandler } from "./middleware/not-found.js";
+import type { ErrorHandler } from "./middleware/error-handler.js";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import type { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
+import { noStore } from "./middleware/no-store.js";
 
 /** Auth requests are a few hundred bytes; anything bigger is abuse. */
 const AUTH_BODY_LIMIT = "16kb";
@@ -43,7 +44,29 @@ export class App {
   }
 
   private registerMiddleware(): void {
-    // Security headers first so they apply to every response, including errors.
+    // Request logging first: every request gets an id and a log line, including
+    // one rejected later (CORS, oversized or malformed bodies), and `req.log`
+    // exists for the error handler.
+    this.express.use(
+      pinoHttp({
+        logger: this.deps.logger,
+        // Health probes would otherwise flood the logs.
+        autoLogging: { ignore: (req) => req.url === "/health" },
+        // Log only what's useful; skip headers and the other noise.
+        serializers: {
+          req: (req: SerializedRequest) => ({
+            id: req.id,
+            method: req.method,
+            url: req.url?.split("?")[0],
+          }),
+          res: (res: SerializedResponse) => ({ statusCode: res.statusCode }),
+        },
+      }),
+    );
+
+    this.express.use("/api/v1/auth", noStore);
+
+    // Security headers, so they apply to every response, including errors.
     this.express.use(helmet());
 
     // Only our frontend(s) may call the API with credentials (cookies).
@@ -65,20 +88,6 @@ export class App {
 
     // Populates req.cookies (needed for the refresh cookie).
     this.express.use(cookieParser());
-
-    // Structured request/response logging; also provide `req.log`.
-    this.express.use(
-      pinoHttp({
-        logger: this.deps.logger,
-        // Health probes would otherwise flood the logs.
-        autoLogging: { ignore: (req) => req.url === "/health" },
-        // Log only what's useful; skip headers and the other noise.
-        serializers: {
-          req: (req) => ({ id: req.id, method: req.method, url: req.url }),
-          res: (res) => ({ statusCode: res.statusCode }),
-        },
-      }),
-    );
   }
 
   private registerRoutes(): void {

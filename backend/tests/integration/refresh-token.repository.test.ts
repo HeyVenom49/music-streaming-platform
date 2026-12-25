@@ -32,7 +32,7 @@ describe("DrizzleRefreshTokenRepository", () => {
         passwordHash: "hash",
       })
       .returning({ id: users.id });
-    return user!.id;
+    return user.id;
   }
 
   async function createSessionId(userId: string): Promise<string> {
@@ -149,9 +149,9 @@ describe("DrizzleRefreshTokenRepository", () => {
 
       await repository.markUsed(old.id, a.id, new Date());
 
-      await expect(
-        repository.markUsed(old.id, b.id, new Date()),
-      ).resolves.toBe(false);
+      await expect(repository.markUsed(old.id, b.id, new Date())).resolves.toBe(
+        false,
+      );
       const after = await repository.findByHash(old.tokenHash);
       expect(after?.replacedByTokenId).toBe(a.id);
     });
@@ -200,7 +200,12 @@ describe("DrizzleRefreshTokenRepository", () => {
           }),
           tx,
         );
-        const won = await repository.markUsed(token.id, next.id, new Date(), tx);
+        const won = await repository.markUsed(
+          token.id,
+          next.id,
+          new Date(),
+          tx,
+        );
         return won ? "rotated" : "reuse";
       });
     }
@@ -254,9 +259,15 @@ describe("DrizzleRefreshTokenRepository", () => {
 
       await repository.revokeFamily(familyId, new Date());
 
-      expect((await repository.findByHash(a.tokenHash))?.revokedAt).not.toBeNull();
-      expect((await repository.findByHash(b.tokenHash))?.revokedAt).not.toBeNull();
-      expect((await repository.findByHash(other.tokenHash))?.revokedAt).toBeNull();
+      expect(
+        (await repository.findByHash(a.tokenHash))?.revokedAt,
+      ).not.toBeNull();
+      expect(
+        (await repository.findByHash(b.tokenHash))?.revokedAt,
+      ).not.toBeNull();
+      expect(
+        (await repository.findByHash(other.tokenHash))?.revokedAt,
+      ).toBeNull();
     });
 
     it("keeps the original time when revoked twice", async () => {
@@ -277,8 +288,12 @@ describe("DrizzleRefreshTokenRepository", () => {
 
       await repository.revokeBySessionId(sessionId, new Date());
 
-      expect((await repository.findByHash(mine.tokenHash))?.revokedAt).not.toBeNull();
-      expect((await repository.findByHash(theirs.tokenHash))?.revokedAt).toBeNull();
+      expect(
+        (await repository.findByHash(mine.tokenHash))?.revokedAt,
+      ).not.toBeNull();
+      expect(
+        (await repository.findByHash(theirs.tokenHash))?.revokedAt,
+      ).toBeNull();
     });
 
     it("revokeAllByUserId revokes every session of the user, nobody else", async () => {
@@ -291,8 +306,12 @@ describe("DrizzleRefreshTokenRepository", () => {
 
       await repository.revokeAllByUserId(userId, new Date());
 
-      expect((await repository.findByHash(t1.tokenHash))?.revokedAt).not.toBeNull();
-      expect((await repository.findByHash(t2.tokenHash))?.revokedAt).not.toBeNull();
+      expect(
+        (await repository.findByHash(t1.tokenHash))?.revokedAt,
+      ).not.toBeNull();
+      expect(
+        (await repository.findByHash(t2.tokenHash))?.revokedAt,
+      ).not.toBeNull();
       expect(
         (await repository.findByHash(stranger.tokenHash))?.revokedAt,
       ).toBeNull();

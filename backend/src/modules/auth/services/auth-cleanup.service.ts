@@ -13,12 +13,14 @@ export interface AuthCleanupConfig {
 export interface AuthCleanupResult {
   sessions: number;
   refreshTokens: number;
+  passwordResetTokens: number;
 }
 
 /**
- * Removes sessions and refresh tokens that ended more than `retentionDays`
- * ago. Keeping spent tokens for a while preserves refresh-token reuse
- * detection; after the retention period a replayed token is simply unknown.
+ * Removes sessions, refresh tokens and password reset tokens that ended
+ * more than `retentionDays` ago. Keeping spent tokens for a while preserves
+ * refresh-token reuse detection; after the retention period a replayed
+ * token is simply unknown.
  */
 export class AuthCleanupService {
   private readonly retentionMs: number;
@@ -53,15 +55,23 @@ export class AuthCleanupService {
     const refreshTokens = await this.deleteInBatches((limit) =>
       this.repository.deleteStaleRefreshTokens(cutoff, limit),
     );
+    const passwordResetTokens = await this.deleteInBatches((limit) =>
+      this.repository.deleteStalePasswordResetTokens(cutoff, limit),
+    );
 
-    if (sessions > 0 || refreshTokens > 0) {
+    if (sessions > 0 || refreshTokens > 0 || passwordResetTokens > 0) {
       this.logger.info(
-        { sessions, refreshTokens, cutoff: cutoff.toISOString() },
+        {
+          sessions,
+          refreshTokens,
+          passwordResetTokens,
+          cutoff: cutoff.toISOString(),
+        },
         "Auth cleanup removed stale rows",
       );
     }
 
-    return { sessions, refreshTokens };
+    return { sessions, refreshTokens, passwordResetTokens };
   }
 
   /** Repeats until a batch comes back smaller than the batch size. */

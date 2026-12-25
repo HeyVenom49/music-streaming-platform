@@ -27,7 +27,7 @@ async function createUserId(): Promise<string> {
     })
     .returning({ id: users.id });
 
-  return user!.id;
+  return user.id;
 }
 
 /** A valid active session record; override fields to make it expired etc. */
@@ -114,7 +114,9 @@ describe("DrizzleAuthSessionRepository", () => {
       const revoked = await repository.create(record(userId));
       await repository.revoke(revoked.id, now);
 
-      await expect(repository.countActiveByUserId(userId, now)).resolves.toBe(1);
+      await expect(repository.countActiveByUserId(userId, now)).resolves.toBe(
+        1,
+      );
 
       const list = await repository.findActiveByUserId(userId, now);
       expect(list.map((s) => s.id)).toEqual([active.id]);
@@ -226,7 +228,9 @@ describe("DrizzleAuthSessionRepository", () => {
     const LIMIT = 1;
 
     /** The check-then-insert a session service performs on login. */
-    async function loginAttempt(withLock: boolean): Promise<"created" | "limit"> {
+    async function loginAttempt(
+      withLock: boolean,
+    ): Promise<"created" | "limit"> {
       return testDb.transaction(async (tx) => {
         if (withLock) await repository.lockUser(userId, tx);
 
@@ -244,7 +248,10 @@ describe("DrizzleAuthSessionRepository", () => {
     }
 
     it("without the lock, two simultaneous logins both pass the check", async () => {
-      const results = await Promise.all([loginAttempt(false), loginAttempt(false)]);
+      const results = await Promise.all([
+        loginAttempt(false),
+        loginAttempt(false),
+      ]);
 
       expect(results).toEqual(["created", "created"]); // limit exceeded
       await expect(
@@ -253,7 +260,10 @@ describe("DrizzleAuthSessionRepository", () => {
     });
 
     it("with the lock, exactly one simultaneous login gets through", async () => {
-      const results = await Promise.all([loginAttempt(true), loginAttempt(true)]);
+      const results = await Promise.all([
+        loginAttempt(true),
+        loginAttempt(true),
+      ]);
 
       expect([...results].sort()).toEqual(["created", "limit"]);
       await expect(

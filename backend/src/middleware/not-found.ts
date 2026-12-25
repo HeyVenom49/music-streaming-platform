@@ -1,4 +1,4 @@
-import { RequestHandler } from "express";
+import type { RequestHandler } from "express";
 import { AppError } from "../shared/errors/app-error.js";
 import { ErrorCodes } from "../shared/errors/error-codes.js";
 

@@ -29,7 +29,7 @@ export class DrizzlePasswordResetRepository implements PasswordResetRepository {
       .values(input)
       .returning(columns);
 
-    return row!;
+    return row;
   }
 
   public async findByHash(

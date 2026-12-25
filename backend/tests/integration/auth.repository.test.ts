@@ -57,9 +57,7 @@ describe("DrizzleAuthRepository", () => {
       await repository.createUser(input);
 
       await expect(
-        repository.createUser(
-          newUser({ email: input.email.toUpperCase() }),
-        ),
+        repository.createUser(newUser({ email: input.email.toUpperCase() })),
       ).rejects.toBeInstanceOf(EmailTakenError);
     });
 
@@ -85,9 +83,7 @@ describe("DrizzleAuthRepository", () => {
       const failures = results.filter((r) => r.status === "rejected");
       expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
       expect(failures).toHaveLength(1);
-      expect((failures[0] as PromiseRejectedResult).reason).toBeInstanceOf(
-        EmailTakenError,
-      );
+      expect(failures[0].reason).toBeInstanceOf(EmailTakenError);
     });
 
     it("does not disguise unrelated database errors", async () => {
@@ -163,7 +159,9 @@ describe("DrizzleAuthRepository", () => {
 
       await testDb.transaction(async (tx) => {
         await repository.createUser(input, tx);
-        await expect(repository.findByEmail(input.email, tx)).resolves.not.toBeNull();
+        await expect(
+          repository.findByEmail(input.email, tx),
+        ).resolves.not.toBeNull();
         await expect(repository.findByEmail(input.email)).resolves.toBeNull();
       });
 

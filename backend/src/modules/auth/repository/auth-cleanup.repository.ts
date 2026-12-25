@@ -1,7 +1,11 @@
 import { inArray, lt, or } from "drizzle-orm";
 
 import type { Database } from "../../../config/database.js";
-import { refreshTokens, userSessions } from "../../../database/schema/index.js";
+import {
+  passwordResetTokens,
+  refreshTokens,
+  userSessions,
+} from "../../../database/schema/index.js";
 import type { AuthCleanupRepository } from "../types/auth.types.js";
 
 /**
@@ -56,6 +60,29 @@ export class DrizzleAuthCleanupRepository implements AuthCleanupRepository {
       .delete(refreshTokens)
       .where(inArray(refreshTokens.id, stale))
       .returning({ id: refreshTokens.id });
+
+    return deleted.length;
+  }
+
+  public async deleteStalePasswordResetTokens(
+    cutoff: Date,
+    limit: number,
+  ): Promise<number> {
+    const stale = this.db
+      .select({ id: passwordResetTokens.id })
+      .from(passwordResetTokens)
+      .where(
+        or(
+          lt(passwordResetTokens.expiresAt, cutoff),
+          lt(passwordResetTokens.usedAt, cutoff),
+        ),
+      )
+      .limit(limit);
+
+    const deleted = await this.db
+      .delete(passwordResetTokens)
+      .where(inArray(passwordResetTokens.id, stale))
+      .returning({ id: passwordResetTokens.id });
 
     return deleted.length;
   }

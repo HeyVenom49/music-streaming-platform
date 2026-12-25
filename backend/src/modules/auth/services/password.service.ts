@@ -1,21 +1,35 @@
 import argon2 from "argon2";
 
-import type { PasswordStrengthService } from "./password-strength.service.js";
+import {
+  Semaphore,
+  SemaphoreQueueFullError,
+} from "../../../shared/concurrency/semaphore.js";
 import { AppError } from "../../../shared/errors/app-error.js";
 import { ErrorCodes } from "../../../shared/errors/error-codes.js";
 import { PasswordPolicyError } from "../errors/auth.errors.js";
+import type { PasswordStrengthService } from "./password-strength.service.js";
 
 export const MIN_PASSWORD_LENGTH = 12;
 /** Upper bound stops huge inputs from being fed to the (slow) hash function. */
 export const MAX_PASSWORD_LENGTH = 128;
 
-/** OWASP-recommended argon2id paramemters: 19 MiB memory, 2 iterations. */
+const DEFAULT_CONCURRENCY = 2;
+const DEFAULT_MAX_QUEUE = 50;
+
+/** OWASP-recommended argon2id parameters: 19 MiB memory, 2 iterations. */
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
   memoryCost: 19_456,
   timeCost: 2,
   parallelism: 1,
 } as const;
+
+export interface PasswordServiceOptions {
+  /** Hashes or verifications running at once (each uses ~19 MiB and a thread). */
+  concurrency?: number;
+  /** Calls allowed to wait for a slot; beyond that they get a 503. */
+  maxQueue?: number;
+}
 
 /**
  * Hashes and verifies passwords with argon2id. The salt is generated per
@@ -24,8 +38,17 @@ const ARGON2_OPTIONS = {
 export class PasswordService {
   /** Created lazily; used to make login take the same time for unknown emails. */
   private dummyHash: Promise<string> | null = null;
+  private readonly slots: Semaphore;
 
-  constructor(private readonly strength: PasswordStrengthService) {}
+  constructor(
+    private readonly strength: PasswordStrengthService,
+    options: PasswordServiceOptions = {},
+  ) {
+    this.slots = new Semaphore(
+      options.concurrency ?? DEFAULT_CONCURRENCY,
+      options.maxQueue ?? DEFAULT_MAX_QUEUE,
+    );
+  }
 
   /**
    * Enforces the password policy, then hashes.
@@ -36,7 +59,7 @@ export class PasswordService {
     userInputs: string[] = [],
   ): Promise<string> {
     this.assertPolicy(password, userInputs);
-    return argon2.hash(password, ARGON2_OPTIONS);
+    return this.limited(() => argon2.hash(password, ARGON2_OPTIONS));
   }
 
   /**
@@ -44,7 +67,7 @@ export class PasswordService {
    * already accepted, e.g. upgrading argon2 parameters at login.
    */
   public async rehash(password: string): Promise<string> {
-    return argon2.hash(password, ARGON2_OPTIONS);
+    return this.limited(() => argon2.hash(password, ARGON2_OPTIONS));
   }
 
   /**
@@ -56,8 +79,9 @@ export class PasswordService {
     password: string,
   ): Promise<boolean> {
     try {
-      return await argon2.verify(passwordHash, password);
+      return await this.limited(() => argon2.verify(passwordHash, password));
     } catch (error) {
+      if (error instanceof AppError) throw error; // busy (503)
       throw new AppError(
         "Password verification failed",
         500,
@@ -73,11 +97,20 @@ export class PasswordService {
    * otherwise attackers could find registered emails by measuring timing.
    */
   public async verifyDummy(password: string): Promise<void> {
-    this.dummyHash ??= argon2.hash(
-      "timing-equalisation-placeholder",
-      ARGON2_OPTIONS,
+    const dummy = await this.getDummyHash();
+    await this.limited(() => argon2.verify(dummy, password)).catch(
+      (error: unknown) => {
+        if (error instanceof AppError) throw error;
+      },
     );
-    await argon2.verify(await this.dummyHash, password).catch(() => false);
+  }
+
+  /**
+   * Prepares the throwaway hash ahead of time, so the first unknown-email
+   * login is not slower than later ones.
+   */
+  public async warmUp(): Promise<void> {
+    await this.getDummyHash();
   }
 
   /** True if the hash used older parameters and should be upgraded at next login. */
@@ -106,6 +139,33 @@ export class PasswordService {
 
     if (!this.strength.isStrong(password, userInputs)) {
       throw new PasswordPolicyError("Password is too weak");
+    }
+  }
+
+  /** A failed attempt is not cached, so one hiccup cannot break logins forever. */
+  private getDummyHash(): Promise<string> {
+    this.dummyHash ??= this.limited(() =>
+      argon2.hash("timing-equalisation-placeholder", ARGON2_OPTIONS),
+    ).catch((error: unknown) => {
+      this.dummyHash = null;
+      throw error;
+    });
+    return this.dummyHash;
+  }
+
+  /** Runs `task` in a slot; a full waiting line becomes a 503. */
+  private async limited<T>(task: () => Promise<T>): Promise<T> {
+    try {
+      return await this.slots.run(task);
+    } catch (error) {
+      if (error instanceof SemaphoreQueueFullError) {
+        throw new AppError(
+          "The server is busy. Please try again shortly.",
+          503,
+          ErrorCodes.SERVICE_UNAVAILABLE,
+        );
+      }
+      throw error;
     }
   }
 }

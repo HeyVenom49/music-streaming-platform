@@ -230,5 +230,49 @@ describe("Auth rate limiting (HTTP)", () => {
 
       await login(app, PASSWORD, other).expect(401); // not locked, just unknown
     });
+
+    describe("parallel bursts", () => {
+      const BURST = 30;
+      const LIMIT = 5;
+
+      it("lets only the allowed number of simultaneous wrong guesses through", async () => {
+        const app = build({ RATE_LIMIT_LOGIN_ACCOUNT_MAX: LIMIT });
+        await register(app).expect(201);
+
+        const responses = await Promise.all(
+          Array.from({ length: BURST }, () => login(app, "wrong-password-123")),
+        );
+
+        const processed = responses.filter((r) => r.status === 401).length;
+        const blocked = responses.filter((r) => r.status === 429).length;
+        expect(processed).toBe(LIMIT);
+        expect(blocked).toBe(BURST - LIMIT);
+      });
+
+      it("does the same for an email that does not exist", async () => {
+        const app = build({ RATE_LIMIT_LOGIN_ACCOUNT_MAX: LIMIT });
+        const ghost = `${EMAIL_PREFIX}ghost-${randomUUID()}@example.com`;
+
+        const responses = await Promise.all(
+          Array.from({ length: BURST }, () => login(app, PASSWORD, ghost)),
+        );
+
+        expect(responses.filter((r) => r.status === 401)).toHaveLength(LIMIT);
+        expect(responses.filter((r) => r.status === 429)).toHaveLength(
+          BURST - LIMIT,
+        );
+      });
+
+      it("blocks the right password too once a burst has used the allowance", async () => {
+        const app = build({ RATE_LIMIT_LOGIN_ACCOUNT_MAX: LIMIT });
+        await register(app).expect(201);
+
+        await Promise.all(
+          Array.from({ length: BURST }, () => login(app, "wrong-password-123")),
+        );
+
+        expectLimited(await login(app));
+      });
+    });
   });
 });

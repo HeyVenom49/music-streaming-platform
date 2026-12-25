@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { like } from "drizzle-orm";
 import pino from "pino";
 import request from "supertest";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { env, type Env } from "../../src/config/env.js";
 import { createApp } from "../../src/container.js";
@@ -15,7 +23,7 @@ const PASSWORD = "Tr0ub4dor&3-lunar-orbit-77";
 const NEW_PASSWORD = "Correct-Horse-Battery-Staple-91";
 const ORIGIN = "http://localhost:5173";
 const BASE = "/api/v1/auth";
-const MAIL_MESSAGE = "[dev mail] Password reset link";
+const MAIL_MESSAGE = "[dev mail] Email not sent (log transport)";
 
 const baseEnv: Env = {
   ...env,
@@ -95,12 +103,13 @@ describe("Password reset (HTTP)", () => {
     logLines
       .map((line) => JSON.parse(line) as Record<string, string>)
       .filter((entry) => entry.msg === MAIL_MESSAGE && entry.to === address)
-      .map((entry) => entry.resetUrl as string);
+      // The reset link is the one URL in the plain-text body.
+      .map((entry) => /https?:\/\/\S+/.exec(entry.text)?.[0] ?? "");
 
   const tokenFrom = (link: string): string => {
     const [base, token] = link.split("#token=");
     expect(base).toBe("https://app.test/reset-password");
-    return token!;
+    return token;
   };
 
   /** Requests a reset and returns the token from the logged link. */
@@ -151,7 +160,7 @@ describe("Password reset (HTTP)", () => {
       await register(app).expect(201);
       await requestToken(app);
 
-      const link = linksFor(email)[0]!;
+      const link = linksFor(email)[0];
       expect(link).toContain("/reset-password#token=");
       expect(link).not.toContain("?");
     });
@@ -201,7 +210,7 @@ describe("Password reset (HTTP)", () => {
       const loggedIn = await login(app).expect(200);
       const cookie = (loggedIn.headers["set-cookie"] as unknown as string[])
         .find((c) => c.startsWith("refresh_token="))!
-        .split(";")[0]!;
+        .split(";")[0];
       const accessToken = registered.body.data.accessToken as string;
 
       const token = await requestToken(app);
