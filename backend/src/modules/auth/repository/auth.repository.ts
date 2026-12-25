@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type { Database, DbClient } from "../../../config/database.js";
 import { users } from "../../../database/schema/index.js";
@@ -19,6 +19,7 @@ const publicUserColumns = {
   email: users.email,
   username: users.username,
   displayName: users.displayName,
+  emailVerified: sql<boolean>`${users.emailVerifiedAt} is not null`,
 };
 
 interface PostgresError {
@@ -114,6 +115,20 @@ export class DrizzleAuthRepository implements AuthRepository {
       .update(users)
       .set({ passwordHash: newHash })
       .where(and(eq(users.id, userId), eq(users.passwordHash, expectedHash)))
+      .returning({ id: users.id });
+
+    return updated.length === 1;
+  }
+
+  public async markEmailVerified(
+    userId: string,
+    at: Date,
+    tx: DbClient = this.db,
+  ): Promise<boolean> {
+    const updated = await tx
+      .update(users)
+      .set({ emailVerifiedAt: at })
+      .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
       .returning({ id: users.id });
 
     return updated.length === 1;

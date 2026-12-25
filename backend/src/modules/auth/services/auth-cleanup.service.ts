@@ -14,10 +14,11 @@ export interface AuthCleanupResult {
   sessions: number;
   refreshTokens: number;
   passwordResetTokens: number;
+  emailVerificationTokens: number;
 }
 
 /**
- * Removes sessions, refresh tokens and password reset tokens that ended
+ * Removes sessions, refresh tokens, password reset tokens and email verification tokens that ended
  * more than `retentionDays` ago. Keeping spent tokens for a while preserves
  * refresh-token reuse detection; after the retention period a replayed
  * token is simply unknown.
@@ -59,19 +60,34 @@ export class AuthCleanupService {
       this.repository.deleteStalePasswordResetTokens(cutoff, limit),
     );
 
-    if (sessions > 0 || refreshTokens > 0 || passwordResetTokens > 0) {
+    const emailVerificationTokens = await this.deleteInBatches((limit) =>
+      this.repository.deleteStaleEmailVerificationTokens(cutoff, limit),
+    );
+
+    if (
+      sessions > 0 ||
+      refreshTokens > 0 ||
+      passwordResetTokens > 0 ||
+      emailVerificationTokens > 0
+    ) {
       this.logger.info(
         {
           sessions,
           refreshTokens,
           passwordResetTokens,
+          emailVerificationTokens,
           cutoff: cutoff.toISOString(),
         },
         "Auth cleanup removed stale rows",
       );
     }
 
-    return { sessions, refreshTokens, passwordResetTokens };
+    return {
+      sessions,
+      refreshTokens,
+      passwordResetTokens,
+      emailVerificationTokens,
+    };
   }
 
   /** Repeats until a batch comes back smaller than the batch size. */

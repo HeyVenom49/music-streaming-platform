@@ -126,6 +126,7 @@ describe("AuthService (register & login)", () => {
         email,
         username,
         displayName: "Auth Service",
+        emailVerified: false,
       });
       expect(result.user).not.toHaveProperty("passwordHash");
       expect(result.session).toMatchObject({

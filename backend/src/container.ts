@@ -12,12 +12,14 @@ import { RefreshCookie } from "./modules/auth/utils/auth-cookie.js";
 import { AuthController } from "./modules/auth/controllers/auth.controller.js";
 import { HealthController } from "./modules/health/health.controller.js";
 import { PasswordResetController } from "./modules/auth/controllers/password-reset.controller.js";
+import { EmailVerificationController } from "./modules/auth/controllers/email-verification.controller.js";
 import { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { DrizzleAuthRepository } from "./modules/auth/repository/auth.repository.js";
 import { DrizzleAuthSessionRepository } from "./modules/auth/repository/auth-session.repository.js";
 import { DrizzleRefreshTokenRepository } from "./modules/auth/repository/refresh-token.repository.js";
 import { DrizzleAuthCleanupRepository } from "./modules/auth/repository/auth-cleanup.repository.js";
 import { DrizzlePasswordResetRepository } from "./modules/auth/repository/password-reset.repository.js";
+import { DrizzleEmailVerificationRepository } from "./modules/auth/repository/email-verification.repository.js";
 import { AuthService } from "./modules/auth/services/auth.service.js";
 import { AuthSessionService } from "./modules/auth/services/auth-session.service.js";
 import { AuthTokenService } from "./modules/auth/services/auth-token.service.js";
@@ -25,12 +27,14 @@ import { PasswordService } from "./modules/auth/services/password.service.js";
 import { PasswordStrengthService } from "./modules/auth/services/password-strength.service.js";
 import { AuthCleanupService } from "./modules/auth/services/auth-cleanup.service.js";
 import { PasswordResetService } from "./modules/auth/services/password-reset.service.js";
+import { EmailVerificationService } from "./modules/auth/services/email-verification.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
 import { RateLimiterFactory } from "./shared/rate-limit/rate-limiter.js";
 import { createMailProvider } from "./shared/mail/mail-provider.js";
 import { ProviderPasswordResetMailer } from "./shared/mail/password-reset-mailer.js";
+import { ProviderEmailVerificationMailer } from "./shared/mail/email-verification-mailer.js";
 
 export interface ContainerDependencies {
   db: Database;
@@ -55,6 +59,9 @@ const FORGOT_ACCOUNT_WINDOW_SECONDS = 60 * MINUTE;
 const RESET_WINDOW_SECONDS = 15 * MINUTE;
 
 const AUTHENTICATED_WINDOW_SECONDS = MINUTE;
+
+const VERIFY_EMAIL_WINDOW_SECONDS = 15 * MINUTE;
+const RESEND_VERIFICATION_WINDOW_SECONDS = 60 * MINUTE;
 
 /**
  * Composition root: the one place where concrete classes are created and
@@ -107,6 +114,23 @@ export function createApp({
       );
   }
 
+  const emailVerificationService = new EmailVerificationService({
+    db,
+    users,
+    tokens: new DrizzleEmailVerificationRepository(db),
+    mailer: new ProviderEmailVerificationMailer(
+      createMailProvider(env, logger),
+    ),
+    logger,
+    appUrl: env.APP_URL,
+    tokenTtlMs: env.EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000,
+    resendLimiter: limiters.create({
+      name: "resend-verification",
+      points: env.RATE_LIMIT_RESEND_VERIFICATION_MAX,
+      windowSeconds: RESEND_VERIFICATION_WINDOW_SECONDS,
+    }),
+  });
+
   const authService = new AuthService({
     db,
     users,
@@ -117,6 +141,7 @@ export function createApp({
     logger,
     refreshReuseGraceMs: env.REFRESH_REUSE_GRACE_SECONDS * 1000,
     loginAccountLimiter,
+    emailVerification: emailVerificationService,
   });
 
   const passwordResetService = new PasswordResetService({
@@ -145,6 +170,7 @@ export function createApp({
       new RefreshCookie(env.NODE_ENV === "production"),
     ),
     new PasswordResetController(passwordResetService),
+    new EmailVerificationController(emailVerificationService),
     new Authenticate(tokens, sessions),
     new TrustedOriginGuard(env.CORS_ALLOWED_ORIGINS),
     new ValidateRequest(),
@@ -191,6 +217,13 @@ export function createApp({
           windowSeconds: AUTHENTICATED_WINDOW_SECONDS,
         }),
         byUser,
+      ),
+      verifyEmail: new RateLimitGuard(
+        limiters.create({
+          name: "verify-email-ip",
+          points: env.RATE_LIMIT_VERIFY_EMAIL_IP_MAX,
+          windowSeconds: VERIFY_EMAIL_WINDOW_SECONDS,
+        }),
       ),
     },
   );

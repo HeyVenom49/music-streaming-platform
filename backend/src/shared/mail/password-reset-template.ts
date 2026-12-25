@@ -21,7 +21,7 @@ const HTML_ESCAPE: Record<string, string> = {
   "'": "&#39;",
 };
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ESCAPE[char] ?? char);
 }
 

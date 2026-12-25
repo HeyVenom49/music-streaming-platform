@@ -2,6 +2,7 @@ import type { Request } from "express";
 import {
   InvalidCredentialsError,
   InvalidResetTokenError,
+  InvalidVerificationTokenError,
 } from "../modules/auth/errors/auth.errors.js";
 import { RateLimitedError } from "../shared/errors/rate-limited-error.js";
 
@@ -34,6 +35,14 @@ export class SecurityEvents {
           ip: req.ip,
         },
         "Password reset token rejected",
+      );
+    } else if (error instanceof InvalidVerificationTokenError) {
+      req.log?.warn(
+        {
+          event: "auth.verification_token_rejected",
+          ip: req.ip,
+        },
+        "Email verification token rejected",
       );
     }
   }

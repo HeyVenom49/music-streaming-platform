@@ -157,6 +157,23 @@ const envSchema = z
       .int()
       .positive()
       .default(10),
+
+    EMAIL_VERIFICATION_TTL_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(168)
+      .default(24),
+    RATE_LIMIT_VERIFY_EMAIL_IP_MAX: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10),
+    RATE_LIMIT_RESEND_VERIFICATION_MAX: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(3),
   })
   .superRefine((data, ctx) => {
     if (

@@ -6,8 +6,9 @@ logging, see [auth-operations.md](auth-operations.md).
 ## Current blocker for production
 
 `MAIL_TRANSPORT` only supports `log`, and the app **refuses to start in
-production with it** (reset links would be written to the logs). A real mail
-provider (SMTP, Resend, SES) must be added before the first production deploy.
+production with it** (reset and verification links would be written to the
+logs). A real mail provider (SMTP, Resend, SES) must be added before the
+first production deploy.
 The mail layer is ready for it: see
 [Adding a mail provider](#9-adding-a-mail-provider).
 

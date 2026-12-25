@@ -6,6 +6,7 @@ export interface AuthenticatedUser {
   email: string;
   username: string;
   displayName: string;
+  emailVerified: boolean;
 }
 
 /** Internal only: includes the hash so the login flow can verify a password. */
@@ -57,6 +58,13 @@ export interface AuthRepository {
     newHash: string,
     tx?: DbClient,
   ): Promise<boolean>;
+
+  /**
+   * Marks the email verified. Only writes if it is not verified yet, so the
+   * original verification time is kept.
+   * @returns true if this call changed the row
+   */
+  markEmailVerified(userId: string, at: Date, tx?: DbClient): Promise<boolean>;
 }
 
 export interface AuthSession {
@@ -303,6 +311,17 @@ export interface AuthCleanupRepository {
    * @returns number of deleted tokens
    */
   deleteStalePasswordResetTokens(cutoff: Date, limit: number): Promise<number>;
+
+  /**
+   * Deletes up to `limit` email verification tokens that expired or were
+   * used (or invalidated) before `cutoff`. Unused, unexpired tokens are
+   * never matched.
+   * @returns number of deleted tokens
+   */
+  deleteStaleEmailVerificationTokens(
+    cutoff: Date,
+    limit: number,
+  ): Promise<number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -352,4 +371,40 @@ export interface PasswordResetRepository {
 export interface ResetPasswordInput {
   token: string;
   newPassword: string;
+}
+
+// ---------------------------------------------------------------------------
+// Email verification
+// ---------------------------------------------------------------------------
+
+export interface EmailVerificationTokenRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  createdAt: Date;
+  expiresAt: Date;
+  usedAt: Date | null;
+}
+
+export interface NewEmailVerificationTokenRecord {
+  userId: string;
+  tokenHash: string;
+  expiresAt: Date;
+}
+
+export interface EmailVerificationRepository {
+  create(
+    input: NewEmailVerificationTokenRecord,
+    tx?: DbClient,
+  ): Promise<EmailVerificationTokenRecord>;
+
+  /**
+   * Redeems a token in one atomic statement: succeeds only if it exists, is
+   * unused and has not expired at `now`.
+   * @returns the token's user id, or null if it cannot be used
+   */
+  consume(tokenHash: string, now: Date, tx?: DbClient): Promise<string | null>;
+
+  /** Cancels every unused token of the user (only the newest link works). */
+  invalidateAllForUser(userId: string, at: Date, tx?: DbClient): Promise<void>;
 }
