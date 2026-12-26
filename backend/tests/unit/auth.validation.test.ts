@@ -1,6 +1,7 @@
 import express from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { ErrorHandler } from "../../src/middleware/error-handler.js";
 import { ValidateRequest } from "../../src/middleware/validate-request.js";
@@ -146,6 +147,14 @@ describe("ValidateRequest middleware", () => {
       res.json({ sessionId: req.params.sessionId });
     },
   );
+  const pageQuerySchema = z
+    .object({
+      limit: z.coerce.number().int().min(1).max(50).default(20),
+    })
+    .strict();
+  app.get("/page", validate.query(pageQuerySchema), (_req, res) => {
+    res.json(res.locals.query);
+  });
   app.use(errorHandler.handle);
 
   it("passes the parsed (normalised) body to the handler", async () => {
@@ -196,4 +205,31 @@ describe("ValidateRequest middleware", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.error.details[0].field).toBe("sessionId");
   });
+
+  it("passes the parsed query, including defaults, to the handler", async () => {
+    const response = await request(app).get("/page");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ limit: 20 });
+  });
+
+  it("coerces a query string integer", async () => {
+    const response = await request(app).get("/page?limit=10");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ limit: 10 });
+  });
+
+  it.each(["/page?limit=0", "/page?limit=1&limit=2", "/page?extra=1"])(
+    "answers 400 for %s",
+    async (path) => {
+      const response = await request(app).get(path);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toMatchObject({
+        success: false,
+        error: { code: "VALIDATION_ERROR" },
+      });
+    },
+  );
 });

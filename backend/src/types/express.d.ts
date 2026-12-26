@@ -8,4 +8,9 @@ declare module "express-serve-static-core" {
     /** Set by the Authenticate middleware on protected routes. */
     auth?: RequestAuth;
   }
+
+  interface Locals {
+    /** Set by `ValidateRequest.query` after a successful parse. */
+    query?: unknown;
+  }
 }
