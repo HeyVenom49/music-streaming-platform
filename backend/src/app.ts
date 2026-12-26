@@ -10,6 +10,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import type { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { noStore } from "./middleware/no-store.js";
+import type { CatalogRoutes } from "./modules/catalog/routes/catalog.routes.js";
 
 /** Auth requests are a few hundred bytes; anything bigger is abuse. */
 const AUTH_BODY_LIMIT = "16kb";
@@ -19,6 +20,7 @@ export interface AppDependencies {
   logger: Logger;
   healthController: HealthController;
   authRoutes: AuthRoutes;
+  catalogRoutes: CatalogRoutes;
   notFoundHandler: NotFoundHandler;
   errorHandler: ErrorHandler;
   corsAllowedOrigins: readonly string[];
@@ -100,6 +102,7 @@ export class App {
     this.express.get("/health/ready", this.deps.healthController.check);
     this.express.get("/health", this.deps.healthController.check);
     this.express.use("/api/v1/auth", this.deps.authRoutes.router);
+    this.express.use("/api/v1", this.deps.catalogRoutes.router);
   }
 
   /** Must run last, in this order: 404 first, then the error handler.*/

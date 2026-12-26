@@ -13,13 +13,16 @@ import { AuthController } from "./modules/auth/controllers/auth.controller.js";
 import { HealthController } from "./modules/health/health.controller.js";
 import { PasswordResetController } from "./modules/auth/controllers/password-reset.controller.js";
 import { EmailVerificationController } from "./modules/auth/controllers/email-verification.controller.js";
+import { CatalogController } from "./modules/catalog/controllers/catalog.controller.js";
 import { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
+import { CatalogRoutes } from "./modules/catalog/routes/catalog.routes.js";
 import { DrizzleAuthRepository } from "./modules/auth/repository/auth.repository.js";
 import { DrizzleAuthSessionRepository } from "./modules/auth/repository/auth-session.repository.js";
 import { DrizzleRefreshTokenRepository } from "./modules/auth/repository/refresh-token.repository.js";
 import { DrizzleAuthCleanupRepository } from "./modules/auth/repository/auth-cleanup.repository.js";
 import { DrizzlePasswordResetRepository } from "./modules/auth/repository/password-reset.repository.js";
 import { DrizzleEmailVerificationRepository } from "./modules/auth/repository/email-verification.repository.js";
+import { DrizzleCatalogRepository } from "./modules/catalog/repository/catalog.repository.js";
 import { AuthService } from "./modules/auth/services/auth.service.js";
 import { AuthSessionService } from "./modules/auth/services/auth-session.service.js";
 import { AuthTokenService } from "./modules/auth/services/auth-token.service.js";
@@ -28,6 +31,7 @@ import { PasswordStrengthService } from "./modules/auth/services/password-streng
 import { AuthCleanupService } from "./modules/auth/services/auth-cleanup.service.js";
 import { PasswordResetService } from "./modules/auth/services/password-reset.service.js";
 import { EmailVerificationService } from "./modules/auth/services/email-verification.service.js";
+import { CatalogService } from "./modules/catalog/services/catalog.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
@@ -62,6 +66,8 @@ const AUTHENTICATED_WINDOW_SECONDS = MINUTE;
 
 const VERIFY_EMAIL_WINDOW_SECONDS = 15 * MINUTE;
 const RESEND_VERIFICATION_WINDOW_SECONDS = 60 * MINUTE;
+
+const CATALOG_WINDOW_SECONDS = MINUTE;
 
 /**
  * Composition root: the one place where concrete classes are created and
@@ -164,6 +170,8 @@ export function createApp({
     loginAccountLimiter,
   });
 
+  const validate = new ValidateRequest();
+
   const authRoutes = new AuthRoutes(
     new AuthController(
       authService,
@@ -173,7 +181,7 @@ export function createApp({
     new EmailVerificationController(emailVerificationService),
     new Authenticate(tokens, sessions),
     new TrustedOriginGuard(env.CORS_ALLOWED_ORIGINS),
-    new ValidateRequest(),
+    validate,
     {
       login: new RateLimitGuard(
         limiters.create({
@@ -228,10 +236,23 @@ export function createApp({
     },
   );
 
+  const catalogRoutes = new CatalogRoutes(
+    new CatalogController(new CatalogService(new DrizzleCatalogRepository(db))),
+    validate,
+    new RateLimitGuard(
+      limiters.create({
+        name: "catalog-ip",
+        points: env.RATE_LIMIT_CATALOG_MAX,
+        windowSeconds: CATALOG_WINDOW_SECONDS,
+      }),
+    ),
+  );
+
   return new App({
     logger,
     healthController: new HealthController(checkDatabase),
     authRoutes,
+    catalogRoutes,
     notFoundHandler: new NotFoundHandler(),
     errorHandler: new ErrorHandler(),
     corsAllowedOrigins: env.CORS_ALLOWED_ORIGINS,
