@@ -174,6 +174,9 @@ const envSchema = z
       .int()
       .positive()
       .default(3),
+
+    // Per IP across public catalog reads (1 minute window).
+    RATE_LIMIT_CATALOG_MAX: z.coerce.number().int().positive().default(120),
   })
   .superRefine((data, ctx) => {
     if (
