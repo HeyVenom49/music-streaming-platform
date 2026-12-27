@@ -130,6 +130,7 @@ describe("Auth HTTP API", () => {
             email,
             username,
             displayName: "Http Test",
+            role: "listener",
             emailVerified: false,
           },
           accessToken: expect.any(String),
@@ -210,6 +211,9 @@ describe("Auth HTTP API", () => {
     it("rejects unknown fields (mass assignment)", async () => {
       const response = await register(app, { isAdmin: true });
       expect(response.status).toBe(400);
+
+      const withRole = await register(app, { role: "admin" });
+      expect(withRole.status).toBe(400);
     });
 
     it("rejects malformed JSON", async () => {

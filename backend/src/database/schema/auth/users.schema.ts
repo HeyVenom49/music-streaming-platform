@@ -1,11 +1,18 @@
 import { sql } from "drizzle-orm";
 import {
+    pgEnum,
   pgTable,
   timestamp,
   uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+
+/**
+ * Two-role model: new accounts always start as `listener`; `admin` manages
+ * catalog writes and publishing.
+ */
+export const userRoleEnum = pgEnum("user_role", ["listener", "admin"]);
 
 export const users = pgTable(
   "users",
@@ -19,6 +26,8 @@ export const users = pgTable(
     displayName: varchar("display_name", { length: 100 }).notNull(),
 
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
+
+    role: userRoleEnum("role").notNull().default("listener"),
 
     /** Null until the user proves they own the inbox. */
     emailVerifiedAt: timestamp("email_verified_at", {

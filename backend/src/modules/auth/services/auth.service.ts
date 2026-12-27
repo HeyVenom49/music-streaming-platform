@@ -431,6 +431,7 @@ export class AuthService {
         email: user.email,
         username: user.username,
         displayName: user.displayName,
+        role: user.role,
         emailVerified: user.emailVerified,
       },
       session,

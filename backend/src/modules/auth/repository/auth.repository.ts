@@ -19,6 +19,7 @@ const publicUserColumns = {
   email: users.email,
   username: users.username,
   displayName: users.displayName,
+  role: users.role,
   emailVerified: sql<boolean>`${users.emailVerifiedAt} is not null`,
 };
 
