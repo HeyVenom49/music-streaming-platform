@@ -36,3 +36,15 @@ export class GenreNotFoundError extends AppError {
     this.name = "GenreNotFoundError";
   }
 }
+
+/**
+ * Used when a write violates a domain or database rule: duplicate slug,
+ * duplicate album track position, invalid status transition, or deleting
+ * a row still referenced by child records.
+ */
+export class CatalogConflictError extends AppError {
+  constructor(message: string) {
+    super(message, 409, ErrorCodes.CONFLICT);
+    this.name = "CatalogConflictError";
+  }
+}

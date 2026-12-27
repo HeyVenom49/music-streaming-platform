@@ -48,6 +48,7 @@ describe("DrizzleAuthRepository", () => {
         email: input.email,
         username: input.username,
         displayName: input.displayName,
+        role: "listener",
         emailVerified: false,
       });
       expect(created).not.toHaveProperty("passwordHash");

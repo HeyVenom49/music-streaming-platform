@@ -177,6 +177,13 @@ const envSchema = z
 
     // Per IP across public catalog reads (1 minute window).
     RATE_LIMIT_CATALOG_MAX: z.coerce.number().int().positive().default(120),
+
+    // Per sign-in admin across /api/v1/admin/* (1 minute window).
+    RATE_LIMIT_ADMIN_CATALOG_MAX: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(120),
   })
   .superRefine((data, ctx) => {
     if (
