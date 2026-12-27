@@ -1,7 +1,8 @@
 # Deployment guide
 
 How to build, migrate and run the backend. For auth behaviour, rate limits and
-logging, see [auth-operations.md](auth-operations.md).
+logging, see [auth-operations.md](auth-operations.md). For the public catalog
+endpoints, see [catalog.md](catalog.md).
 
 ## Current blocker for production
 
