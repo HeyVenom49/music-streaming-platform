@@ -47,10 +47,11 @@ function migrationsBeforeVerification(): string {
   const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
     entries: { tag: string }[];
   };
-  const before = journal.entries.filter((e) => e.tag !== MIGRATION_TAG);
-  if (before.length !== journal.entries.length - 1) {
+  const index = journal.entries.findIndex((e) => e.tag === MIGRATION_TAG);
+  if (index === -1) {
     throw new Error(`${MIGRATION_TAG} is not in the migration journal`);
   }
+  const before = journal.entries.slice(0, index);
   writeFileSync(journalPath, JSON.stringify({ ...journal, entries: before }));
   return dir;
 }

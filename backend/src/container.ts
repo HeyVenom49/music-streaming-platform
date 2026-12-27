@@ -8,14 +8,17 @@ import { ErrorHandler } from "./middleware/error-handler.js";
 import { NotFoundHandler } from "./middleware/not-found.js";
 import { TrustedOriginGuard } from "./middleware/trusted-origin.js";
 import { ValidateRequest } from "./middleware/validate-request.js";
+import { RequireRole } from "./middleware/require-role.js";
 import { RefreshCookie } from "./modules/auth/utils/auth-cookie.js";
 import { AuthController } from "./modules/auth/controllers/auth.controller.js";
 import { HealthController } from "./modules/health/health.controller.js";
 import { PasswordResetController } from "./modules/auth/controllers/password-reset.controller.js";
 import { EmailVerificationController } from "./modules/auth/controllers/email-verification.controller.js";
 import { CatalogController } from "./modules/catalog/controllers/catalog.controller.js";
+import { CatalogAdminController } from "./modules/catalog/controllers/catalog-admin.controller.js";
 import { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { CatalogRoutes } from "./modules/catalog/routes/catalog.routes.js";
+import { CatalogAdminRoutes } from "./modules/catalog/routes/catalog-admin.routes.js";
 import { DrizzleAuthRepository } from "./modules/auth/repository/auth.repository.js";
 import { DrizzleAuthSessionRepository } from "./modules/auth/repository/auth-session.repository.js";
 import { DrizzleRefreshTokenRepository } from "./modules/auth/repository/refresh-token.repository.js";
@@ -23,6 +26,7 @@ import { DrizzleAuthCleanupRepository } from "./modules/auth/repository/auth-cle
 import { DrizzlePasswordResetRepository } from "./modules/auth/repository/password-reset.repository.js";
 import { DrizzleEmailVerificationRepository } from "./modules/auth/repository/email-verification.repository.js";
 import { DrizzleCatalogRepository } from "./modules/catalog/repository/catalog.repository.js";
+import { DrizzleCatalogAdminRepository } from "./modules/catalog/repository/catalog-admin.repository.js";
 import { AuthService } from "./modules/auth/services/auth.service.js";
 import { AuthSessionService } from "./modules/auth/services/auth-session.service.js";
 import { AuthTokenService } from "./modules/auth/services/auth-token.service.js";
@@ -32,6 +36,7 @@ import { AuthCleanupService } from "./modules/auth/services/auth-cleanup.service
 import { PasswordResetService } from "./modules/auth/services/password-reset.service.js";
 import { EmailVerificationService } from "./modules/auth/services/email-verification.service.js";
 import { CatalogService } from "./modules/catalog/services/catalog.service.js";
+import { CatalogAdminService } from "./modules/catalog/services/catalog-admin.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
@@ -172,6 +177,8 @@ export function createApp({
 
   const validate = new ValidateRequest();
 
+  const authenticate = new Authenticate(tokens, sessions);
+
   const authRoutes = new AuthRoutes(
     new AuthController(
       authService,
@@ -179,7 +186,7 @@ export function createApp({
     ),
     new PasswordResetController(passwordResetService),
     new EmailVerificationController(emailVerificationService),
-    new Authenticate(tokens, sessions),
+    authenticate,
     new TrustedOriginGuard(env.CORS_ALLOWED_ORIGINS),
     validate,
     {
@@ -248,11 +255,29 @@ export function createApp({
     ),
   );
 
+  const catalogAdminRoutes = new CatalogAdminRoutes(
+    new CatalogAdminController(
+      new CatalogAdminService(new DrizzleCatalogAdminRepository(db)),
+    ),
+    authenticate,
+    new RequireRole(users),
+    validate,
+    new RateLimitGuard(
+      limiters.create({
+        name: "admin-catalog-user",
+        points: env.RATE_LIMIT_ADMIN_CATALOG_MAX,
+        windowSeconds: CATALOG_WINDOW_SECONDS,
+      }),
+      byUser,
+    ),
+  );
+
   return new App({
     logger,
     healthController: new HealthController(checkDatabase),
     authRoutes,
     catalogRoutes,
+    catalogAdminRoutes,
     notFoundHandler: new NotFoundHandler(),
     errorHandler: new ErrorHandler(),
     corsAllowedOrigins: env.CORS_ALLOWED_ORIGINS,

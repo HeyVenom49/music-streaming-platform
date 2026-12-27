@@ -11,9 +11,11 @@ import cors from "cors";
 import type { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { noStore } from "./middleware/no-store.js";
 import type { CatalogRoutes } from "./modules/catalog/routes/catalog.routes.js";
+import type { CatalogAdminRoutes } from "./modules/catalog/routes/catalog-admin.routes.js";
 
 /** Auth requests are a few hundred bytes; anything bigger is abuse. */
 const AUTH_BODY_LIMIT = "16kb";
+const ADMIN_BODY_LIMIT = "64kb";
 const DEFAULT_BODY_LIMIT = "1mb";
 
 export interface AppDependencies {
@@ -21,6 +23,7 @@ export interface AppDependencies {
   healthController: HealthController;
   authRoutes: AuthRoutes;
   catalogRoutes: CatalogRoutes;
+  catalogAdminRoutes: CatalogAdminRoutes;
   notFoundHandler: NotFoundHandler;
   errorHandler: ErrorHandler;
   corsAllowedOrigins: readonly string[];
@@ -72,6 +75,7 @@ export class App {
     );
 
     this.express.use("/api/v1/auth", noStore);
+    this.express.use("/api/v1/admin", noStore);
 
     // Security headers, so they apply to every response, including errors.
     this.express.use(helmet());
@@ -81,7 +85,7 @@ export class App {
       cors({
         origin: [...this.deps.corsAllowedOrigins],
         credentials: true,
-        methods: ["GET", "POST", "DELETE"],
+        methods: ["GET", "POST", "PATCH", "DELETE"],
         maxAge: 600,
       }),
     );
@@ -89,6 +93,10 @@ export class App {
     // Auth bodies are tiny, so cap them tightly. Must come before the general
     // parser: once a body is parsed, a later parser skips it.
     this.express.use("/api/v1/auth", express.json({ limit: AUTH_BODY_LIMIT }));
+    this.express.use(
+      "/api/v1/admin",
+      express.json({ limit: ADMIN_BODY_LIMIT }),
+    );
 
     // Explicit size limit stops oversized bodies from exhausting memory.
     this.express.use(express.json({ limit: DEFAULT_BODY_LIMIT }));
@@ -102,6 +110,7 @@ export class App {
     this.express.get("/health/ready", this.deps.healthController.check);
     this.express.get("/health", this.deps.healthController.check);
     this.express.use("/api/v1/auth", this.deps.authRoutes.router);
+    this.express.use("/api/v1/admin", this.deps.catalogAdminRoutes.router);
     this.express.use("/api/v1", this.deps.catalogRoutes.router);
   }
 

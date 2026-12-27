@@ -86,7 +86,85 @@ sending more than one returns `400`.
 
 ## Rate limiting
 
-All catalog endpoints share one per-IP rate limiter (`catalog-ip`) with a
-60-second window and a configurable max via `RATE_LIMIT_CATALOG_MAX` (default
-`120`). Exceeding the limit returns `429` `RATE_LIMITED` with a `Retry-After`
-header.
+- **Public reads:** all `/api/v1` catalog read endpoints share one per-IP rate
+  limiter (`catalog-ip`) with a 60-second window and a configurable max via
+  `RATE_LIMIT_CATALOG_MAX` (default `120`).
+- **Admin endpoints:** all `/api/v1/admin/*` endpoints share one per-admin rate
+  limiter (`admin-catalog-user`) with a 60-second window and a configurable max
+  via `RATE_LIMIT_ADMIN_CATALOG_MAX` (default `120`). It runs after
+  authentication and role checks so unauthenticated `401` and listener `403`
+  responses never spend quota.
+
+Exceeding either limit returns `429` `RATE_LIMITED` with a `Retry-After` header.
+
+## Admin API (`/api/v1/admin`)
+
+### Roles and access control
+
+Every user has a `role` column (`listener` or `admin`), returned on auth
+responses (`/api/v1/auth/register`, `/login`, `/me`). Self-registration always
+assigns `listener` and rejects any client-supplied `role` field.
+
+To promote an initial admin account directly in PostgreSQL:
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';
+```
+
+Every `/api/v1/admin/*` route requires `Authorization: Bearer <accessToken>`
+and performs a live role check against PostgreSQL:
+
+- Missing or invalid token/session → `401` `INVALID_SESSION`
+- Authenticated `listener` (or recently demoted admin) → `403` `FORBIDDEN`
+  immediately, without waiting for access-token expiry
+
+All `/api/v1/admin/*` responses set `Cache-Control: no-store` and cap JSON
+request bodies at `64kb`.
+
+### Admin endpoints
+
+| Method   | Path                              | Status | Description                                                               |
+| -------- | --------------------------------- | ------ | ------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/admin/artists`           | `201`  | Create artist                                                             |
+| `PATCH`  | `/api/v1/admin/artists/:id`       | `200`  | Update artist                                                             |
+| `DELETE` | `/api/v1/admin/artists/:id`       | `204`  | Delete artist (blocked if referenced by albums or tracks)                 |
+| `POST`   | `/api/v1/admin/albums`            | `201`  | Create album                                                              |
+| `PATCH`  | `/api/v1/admin/albums/:id`        | `200`  | Update album                                                              |
+| `DELETE` | `/api/v1/admin/albums/:id`        | `204`  | Delete album (blocked if it still has tracks)                             |
+| `GET`    | `/api/v1/admin/tracks`            | `200`  | Page of tracks across all statuses (optional `?status=` + public filters) |
+| `GET`    | `/api/v1/admin/tracks/:id`        | `200`  | One track of any status, including `status`                               |
+| `POST`   | `/api/v1/admin/tracks`            | `201`  | Create track (always starts `draft`, links artists & genres atomically)   |
+| `PATCH`  | `/api/v1/admin/tracks/:id`        | `200`  | Update track metadata and/or replace `artists` / `genres` atomically      |
+| `PATCH`  | `/api/v1/admin/tracks/:id/status` | `200`  | Transition track `status`                                                 |
+| `DELETE` | `/api/v1/admin/tracks/:id`        | `204`  | Delete track (blocked if it still has audio assets)                       |
+| `POST`   | `/api/v1/admin/genres`            | `201`  | Create genre (`slug` lowercase kebab-case)                                |
+| `PATCH`  | `/api/v1/admin/genres/:id`        | `200`  | Update genre                                                              |
+| `DELETE` | `/api/v1/admin/genres/:id`        | `204`  | Delete genre (cascades `track_genres` links)                              |
+
+All `PATCH` endpoints reject empty `{}` bodies and unknown keys with `400`
+`VALIDATION_ERROR`. URL fields (`imageUrl`, `coverImageUrl`) allow `http:` and
+`https:` only. `releaseDate` must be a real `YYYY-MM-DD` calendar date.
+
+### Track status transitions
+
+Tracks are always created in `draft` status and transition via
+`PATCH /api/v1/admin/tracks/:id/status`:
+
+- `draft` → `processing`, `published`, `unavailable`
+- `processing` → `published`, `draft`, `unavailable`
+- `published` → `unavailable`, `draft`
+- `unavailable` → `draft`, `published`
+
+Setting a track to its current status is an idempotent `200` no-op. Disallowed
+transitions (such as `published → processing` or `unavailable → processing`)
+return `409` `CONFLICT`. Publishing a track makes it immediately visible on
+public `/api/v1/tracks` and `/api/v1/albums/:id`; moving it out of `published`
+hides it again immediately.
+
+### Conflict (`409 CONFLICT`) responses
+
+- Duplicate genre `slug` on create or update
+- Duplicate `(albumId, discNumber, trackNumber)` on track create or update
+- Disallowed track status transition
+- Deleting an artist referenced by albums or tracks, an album that still has
+  tracks, or a track that still has audio assets

@@ -1,11 +1,14 @@
 import type { DbClient } from "../../../config/database.js";
 
+export type UserRole = "listener" | "admin";
+
 /** Public user data. Never contains the password hash. */
 export interface AuthenticatedUser {
   id: string;
   email: string;
   username: string;
   displayName: string;
+  role: UserRole;
   emailVerified: boolean;
 }
 
