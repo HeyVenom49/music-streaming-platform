@@ -23,5 +23,8 @@
   },
   "devDependencies": {
     "prettier": "^3.10.3"
+  },
+  "dependencies": {
+    "multer": "^2.5.0"
   }
 }
