@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import { AppError } from "../shared/errors/app-error.js";
 import { RateLimitedError } from "../shared/errors/rate-limited-error.js";
 import { SecurityEvents } from "./security-events.js";
+import multer from "multer";
 
 /** Errors thrown by `express.json()` carry a `type` such as "entity.too.large". */
 interface BodyParserError extends Error {
@@ -60,6 +61,16 @@ export class ErrorHandler {
         );
         return;
       }
+    }
+
+    // Upload limits: an oversized file is 413, any other bad form is 400.
+    if (error instanceof multer.MulterError) {
+      if (error.code === "LIMIT_FILE_SIZE") {
+        this.send(res, 413, ErrorCodes.PAYLOAD_TOO_LARGE, "File too large");
+      } else {
+        this.send(res, 400, ErrorCodes.VALIDATION_ERROR, error.message);
+      }
+      return;
     }
 
     if (error instanceof AppError && error.isOperational) {

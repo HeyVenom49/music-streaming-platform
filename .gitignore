@@ -11,3 +11,5 @@ coverage/
 .DS_Store
 
 docs/superpowers
+
+backend/var
