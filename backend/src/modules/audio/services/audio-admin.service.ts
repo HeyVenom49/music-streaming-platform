@@ -69,27 +69,26 @@ export class AudioAdminService {
       // UUIDs are case-insensitive in PostgreSQL, so normalize the path.
       const storageKey = `originals/${trackId.toLowerCase()}/${id}`;
 
-      const asset = await this.repository.insertUploaded({
-        id,
-        trackId,
-        sourceFileName: sanitizeSourceFileName(file.originalname),
-        mimeType: detected.mimeType,
-        fileSizeBytes: size,
-        checksumSha256,
-        storageProvider: STORAGE_PROVIDER,
-        storageKey,
-      });
+      // Save first so a crash cannot leave a blocking row with no file.
+      await this.storage.save(file.path, storageKey);
 
       try {
-        await this.storage.save(file.path, storageKey);
+        return await this.repository.insertUploaded({
+          id,
+          trackId,
+          sourceFileName: sanitizeSourceFileName(file.originalname),
+          mimeType: detected.mimeType,
+          fileSizeBytes: size,
+          checksumSha256,
+          storageProvider: STORAGE_PROVIDER,
+          storageKey,
+        });
       } catch (error) {
         // Never keep a row whose file was not stored.
         await this.repository.deleteById(id);
         await this.removeStoredFile(id, storageKey);
         throw error;
       }
-
-      return asset;
     } finally {
       // After a successful move the temp path is already gone.
       await rm(file.path, { force: true }).catch((err: unknown) =>

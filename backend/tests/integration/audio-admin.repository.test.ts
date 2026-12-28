@@ -154,4 +154,44 @@ describe("DrizzleAudioAdminRepository", () => {
     expect(await repo.deleteById(asset.id)).toBe(true);
     expect(await repo.deleteById(asset.id)).toBe(false);
   });
+
+  it("lists uploaded assets created before the cutoff", async () => {
+    const trackId = await insertTrack();
+    const staleInput = assetInput(trackId);
+    const stale = await repo.insertUploaded(staleInput);
+    await testDb
+      .update(audioAssets)
+      .set({ createdAt: new Date("2020-01-01T00:00:00.000Z") })
+      .where(eq(audioAssets.id, stale.id));
+
+    const otherTrack = await insertTrack();
+    const fresh = await repo.insertUploaded(assetInput(otherTrack));
+
+    const processingTrack = await insertTrack();
+    const processingInput = assetInput(processingTrack);
+    const processing = await repo.insertUploaded(processingInput);
+    await testDb
+      .update(audioAssets)
+      .set({
+        status: "processing",
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
+      })
+      .where(eq(audioAssets.id, processing.id));
+
+    const listed = await repo.listStaleUploaded(
+      new Date("2021-01-01T00:00:00.000Z"),
+    );
+    const ours = listed.filter((row) =>
+      [stale.id, fresh.id, processing.id].includes(row.id),
+    );
+    expect(ours).toEqual([
+      { id: stale.id, storageKey: staleInput.storageKey },
+    ]);
+  });
+
+  it("lists every storage key", async () => {
+    const input = assetInput(await insertTrack());
+    await repo.insertUploaded(input);
+    expect(await repo.listStorageKeys()).toContain(input.storageKey);
+  });
 });

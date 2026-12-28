@@ -103,7 +103,8 @@ Never bake secrets into the image or commit them; inject them at run time.
 - `GET /health` and `GET /health/ready` return `200` when the app can reach
   PostgreSQL, and `503` otherwise. Use these for load-balancer readiness.
 - On `SIGTERM` the server stops accepting requests, finishes in-flight ones,
-  stops the cleanup job and closes the connection pools.
+  stops the auth cleanup and audio reconciliation jobs, and closes the
+  connection pools.
 
 ## 8. Scaling checklist
 
@@ -113,6 +114,12 @@ Never bake secrets into the image or commit them; inject them at run time.
   means adding instances, not a longer queue (auth-operations, section 7).
 - Redis outage: each instance falls back to its own in-memory limits (see
   auth-operations, section 2).
+- Audio files live under `AUDIO_STORAGE_DIR`. Multiple instances must mount
+  the same volume there. The reconciliation job
+  (`AUDIO_RECONCILE_INTERVAL_MINUTES`, default `15`) compares that disk to
+  PostgreSQL; a per-instance local disk with a shared database is
+  unsupported. Grace defaults: `AUDIO_RECONCILE_GRACE_MINUTES=15`,
+  `AUDIO_RECONCILE_TEMP_GRACE_MINUTES=60`.
 
 ## 9. Adding a mail provider
 

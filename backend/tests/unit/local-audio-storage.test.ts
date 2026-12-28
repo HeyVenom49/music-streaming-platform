@@ -71,4 +71,46 @@ describe("LocalAudioStorage", () => {
       expect(existsSync(temp)).toBe(true);
     },
   );
+
+  it("reports exists and mtime for a saved key", async () => {
+    const storageKey = key();
+    expect(await storage.exists(storageKey)).toBe(false);
+    expect(await storage.mtimeMs(storageKey)).toBeNull();
+
+    await storage.save(await tempFile(), storageKey);
+
+    expect(await storage.exists(storageKey)).toBe(true);
+    expect(await storage.mtimeMs(storageKey)).toBeGreaterThan(0);
+    expect(await storage.listPermanentKeys()).toEqual([storageKey]);
+  });
+
+  it("lists and deletes a temp file inside tmp only", async () => {
+    const temp = await tempFile();
+    const listed = await storage.listTempFiles();
+    expect(listed.map((file) => file.path)).toContain(temp);
+    expect(listed[0]?.mtimeMs).toBeGreaterThan(0);
+
+    await storage.deleteTempFile(temp);
+    expect(existsSync(temp)).toBe(false);
+    await expect(storage.deleteTempFile(temp)).resolves.toBeUndefined();
+  });
+
+  it.each(["../escape", "/etc/passwd", "", "."])(
+    "rejects unsafe keys for exists and mtime %j",
+    async (storageKey) => {
+      await expect(storage.exists(storageKey)).rejects.toThrow(
+        "Invalid audio storage key",
+      );
+      await expect(storage.mtimeMs(storageKey)).rejects.toThrow(
+        "Invalid audio storage key",
+      );
+    },
+  );
+
+  it("rejects deleteTempFile outside tmp", async () => {
+    const outside = path.join(root, "originals", "nope");
+    await expect(storage.deleteTempFile(outside)).rejects.toThrow(
+      "Invalid audio storage key",
+    );
+  });
 });

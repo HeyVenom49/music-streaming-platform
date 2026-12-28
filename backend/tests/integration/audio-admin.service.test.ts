@@ -64,6 +64,11 @@ describe("AudioAdminService", () => {
       delete: (key) => storage.delete(key),
       resolve: (key) => storage.resolve(key),
       tempDir: () => storage.tempDir(),
+      exists: (key) => storage.exists(key),
+      listPermanentKeys: () => storage.listPermanentKeys(),
+      mtimeMs: (key) => storage.mtimeMs(key),
+      listTempFiles: () => storage.listTempFiles(),
+      deleteTempFile: (tempPath) => storage.deleteTempFile(tempPath),
       ...overrides,
     };
   }
@@ -166,6 +171,54 @@ describe("AudioAdminService", () => {
 
     expect(await repo.listByTrackId(trackId)).toEqual([]);
     expect(await tempFiles()).toEqual([]);
+  });
+
+  it("deletes the stored file when insert fails after save", async () => {
+    const trackId = await insertTrack();
+    const failingRepo = {
+      trackExists: (id: string) => repo.trackExists(id),
+      hasBlockingAsset: (id: string) => repo.hasBlockingAsset(id),
+      insertUploaded: async () => {
+        throw new Error("insert failed");
+      },
+      listByTrackId: (id: string) => repo.listByTrackId(id),
+      findByTrackAndId: (track: string, assetId: string) =>
+        repo.findByTrackAndId(track, assetId),
+      deleteById: (id: string) => repo.deleteById(id),
+      listStaleUploaded: (createdBefore: Date) =>
+        repo.listStaleUploaded(createdBefore),
+      listStorageKeys: () => repo.listStorageKeys(),
+    };
+    const failing = new AudioAdminService(failingRepo, storage, logger);
+
+    await expect(
+      failing.upload(trackId, await tempUpload(tinyWav())),
+    ).rejects.toThrow("insert failed");
+
+    expect(await repo.listByTrackId(trackId)).toEqual([]);
+    expect(await storage.listPermanentKeys()).toEqual([]);
+  });
+
+  it("lets only one of two overlapping uploads keep a file", async () => {
+    const trackId = await insertTrack();
+    const results = await Promise.allSettled([
+      service.upload(trackId, await tempUpload(tinyWav())),
+      service.upload(trackId, await tempUpload(tinyWav())),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(
+      rejected[0]?.status === "rejected" && rejected[0].reason,
+    ).toBeInstanceOf(AudioAssetConflictError);
+
+    const kept =
+      fulfilled[0]?.status === "fulfilled" ? fulfilled[0].value : null;
+    expect(await repo.listByTrackId(trackId)).toHaveLength(1);
+    const originals = path.join(root, "originals", trackId.toLowerCase());
+    const names = existsSync(originals) ? await readdir(originals) : [];
+    expect(names).toEqual([kept!.id]);
   });
 
   it("lists assets and rejects a missing track", async () => {

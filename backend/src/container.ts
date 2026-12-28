@@ -41,6 +41,7 @@ import { EmailVerificationService } from "./modules/auth/services/email-verifica
 import { CatalogService } from "./modules/catalog/services/catalog.service.js";
 import { CatalogAdminService } from "./modules/catalog/services/catalog-admin.service.js";
 import { AudioAdminService } from "./modules/audio/services/audio-admin.service.js";
+import { AudioReconciliationService } from "./modules/audio/services/audio-reconciliation.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
@@ -323,11 +324,27 @@ export function createJobs({
     { retentionDays: env.AUTH_CLEANUP_RETENTION_DAYS },
   );
 
+  const audioReconciliation = new AudioReconciliationService(
+    new DrizzleAudioAdminRepository(db),
+    new LocalAudioStorage(env.AUDIO_STORAGE_DIR),
+    logger,
+    {
+      graceMinutes: env.AUDIO_RECONCILE_GRACE_MINUTES,
+      tempGraceMinutes: env.AUDIO_RECONCILE_TEMP_GRACE_MINUTES,
+    },
+  );
+
   return [
     new PeriodicJob(
       "auth-cleanup",
       env.AUTH_CLEANUP_INTERVAL_MINUTES * 60_000,
       () => authCleanup.run(),
+      logger,
+    ),
+    new PeriodicJob(
+      "audio-reconciliation",
+      env.AUDIO_RECONCILE_INTERVAL_MINUTES * 60_000,
+      () => audioReconciliation.run(),
       logger,
     ),
   ];

@@ -25,6 +25,11 @@ export interface StoredAudioAsset extends AudioAssetView {
   storageKey: string;
 }
 
+export interface StaleUploadedAsset {
+  id: string;
+  storageKey: string;
+}
+
 export interface InsertAudioAssetInput {
   id: string;
   trackId: string;
@@ -48,4 +53,6 @@ export interface AudioAdminRepository {
     assetId: string,
   ): Promise<StoredAudioAsset | null>;
   deleteById(assetId: string): Promise<boolean>;
+  listStaleUploaded(createBefore: Date): Promise<StaleUploadedAsset[]>;
+  listStorageKeys(): Promise<string[]>;
 }

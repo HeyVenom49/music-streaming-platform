@@ -11,4 +11,14 @@ export interface AudioStorage {
   resolve(storageKey: string): string;
   /** Directory that receives uploads before they are validated. */
   tempDir(): string;
+  /** True when the permanent object is present. */
+  exists(storageKey: string): Promise<boolean>;
+  /** Permanent keys under originals/, same shape as the DB. */
+  listPermanentKeys(): Promise<string[]>;
+  /** Permanent file mtime in ms, or null if missing. */
+  mtimeMs(storageKey: string): Promise<number | null>;
+  /** Regular files directly in tmp/. Paths stay inside storage and the job. */
+  listTempFiles(): Promise<Array<{ path: string; mtimeMs: number }>>;
+  /** Deletes one temp file. Missing file is not an error. */
+  deleteTempFile(tempPath: string): Promise<void>;
 }

@@ -193,6 +193,25 @@ const envSchema = z
       .int()
       .positive()
       .default(104_857_600),
+
+    AUDIO_RECONCILE_INTERVAL_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1440)
+      .default(15),
+    AUDIO_RECONCILE_GRACE_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(1440)
+      .default(15),
+    AUDIO_RECONCILE_TEMP_GRACE_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(10_080)
+      .default(60),
   })
   .superRefine((data, ctx) => {
     if (

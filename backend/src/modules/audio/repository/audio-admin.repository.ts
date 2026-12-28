@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lt } from "drizzle-orm";
 
 import type { Database, DbClient } from "../../../config/database.js";
 import { audioAssets, tracks } from "../../../database/schema/index.js";
@@ -9,6 +9,7 @@ import type {
   AudioAssetStatus,
   AudioAssetView,
   InsertAudioAssetInput,
+  StaleUploadedAsset,
   StoredAudioAsset,
 } from "../types/audio-admin.types.js";
 
@@ -106,6 +107,31 @@ export class DrizzleAudioAdminRepository implements AudioAdminRepository {
       .returning({ id: audioAssets.id });
 
     return Boolean(deleted);
+  }
+
+  public async listStaleUploaded(
+    createBefore: Date,
+  ): Promise<StaleUploadedAsset[]> {
+    return this.db
+      .select({
+        id: audioAssets.id,
+        storageKey: audioAssets.storageKey,
+      })
+      .from(audioAssets)
+      .where(
+        and(
+          eq(audioAssets.status, "uploaded"),
+          lt(audioAssets.createdAt, createBefore),
+        ),
+      );
+  }
+
+  public async listStorageKeys(): Promise<string[]> {
+    const rows = await this.db
+      .select({ storageKey: audioAssets.storageKey })
+      .from(audioAssets);
+
+    return rows.map((row) => row.storageKey);
   }
 
   private async findBlockingAsset(
