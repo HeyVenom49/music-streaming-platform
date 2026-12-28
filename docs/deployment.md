@@ -2,7 +2,8 @@
 
 How to build, migrate and run the backend. For auth behaviour, rate limits and
 logging, see [auth-operations.md](auth-operations.md). For the public catalog
-endpoints, see [catalog.md](catalog.md).
+endpoints, see [catalog.md](catalog.md). For admin source audio upload, see
+[audio.md](audio.md).
 
 ## Current blocker for production
 

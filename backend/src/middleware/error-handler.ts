@@ -73,6 +73,12 @@ export class ErrorHandler {
       return;
     }
 
+    // Busboy parse failures are client errors, not MulterError instances.
+    if (this.isMalformedMultipartError(error)) {
+      this.send(res, 400, ErrorCodes.VALIDATION_ERROR, "Bad request");
+      return;
+    }
+
     if (error instanceof AppError && error.isOperational) {
       this.security.report(req, error);
       if (error instanceof RateLimitedError) {
@@ -135,6 +141,18 @@ export class ErrorHandler {
       typeof error.status === "number" &&
       error.status >= 400 &&
       error.status < 500
+    );
+  }
+
+  private isMalformedMultipartError(error: unknown): error is Error {
+    return (
+      error instanceof Error &&
+      (error.message === "Unexpected end of form" ||
+        error.message === "Unexpected end of file" ||
+        error.message === "Malformed part header" ||
+        error.message === "Malformed content type" ||
+        error.message === "Missing Content-Type" ||
+        error.message.startsWith("Multipart: "))
     );
   }
 }
