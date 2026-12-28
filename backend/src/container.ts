@@ -16,9 +16,11 @@ import { PasswordResetController } from "./modules/auth/controllers/password-res
 import { EmailVerificationController } from "./modules/auth/controllers/email-verification.controller.js";
 import { CatalogController } from "./modules/catalog/controllers/catalog.controller.js";
 import { CatalogAdminController } from "./modules/catalog/controllers/catalog-admin.controller.js";
+import { AudioAdminController } from "./modules/audio/controllers/audio-admin.controller.js";
 import { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { CatalogRoutes } from "./modules/catalog/routes/catalog.routes.js";
 import { CatalogAdminRoutes } from "./modules/catalog/routes/catalog-admin.routes.js";
+import { AudioAdminRoutes } from "./modules/audio/routes/audio-admin.routes.js";
 import { DrizzleAuthRepository } from "./modules/auth/repository/auth.repository.js";
 import { DrizzleAuthSessionRepository } from "./modules/auth/repository/auth-session.repository.js";
 import { DrizzleRefreshTokenRepository } from "./modules/auth/repository/refresh-token.repository.js";
@@ -27,6 +29,7 @@ import { DrizzlePasswordResetRepository } from "./modules/auth/repository/passwo
 import { DrizzleEmailVerificationRepository } from "./modules/auth/repository/email-verification.repository.js";
 import { DrizzleCatalogRepository } from "./modules/catalog/repository/catalog.repository.js";
 import { DrizzleCatalogAdminRepository } from "./modules/catalog/repository/catalog-admin.repository.js";
+import { DrizzleAudioAdminRepository } from "./modules/audio/repository/audio-admin.repository.js";
 import { AuthService } from "./modules/auth/services/auth.service.js";
 import { AuthSessionService } from "./modules/auth/services/auth-session.service.js";
 import { AuthTokenService } from "./modules/auth/services/auth-token.service.js";
@@ -37,6 +40,7 @@ import { PasswordResetService } from "./modules/auth/services/password-reset.ser
 import { EmailVerificationService } from "./modules/auth/services/email-verification.service.js";
 import { CatalogService } from "./modules/catalog/services/catalog.service.js";
 import { CatalogAdminService } from "./modules/catalog/services/catalog-admin.service.js";
+import { AudioAdminService } from "./modules/audio/services/audio-admin.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
@@ -44,6 +48,7 @@ import { RateLimiterFactory } from "./shared/rate-limit/rate-limiter.js";
 import { createMailProvider } from "./shared/mail/mail-provider.js";
 import { ProviderPasswordResetMailer } from "./shared/mail/password-reset-mailer.js";
 import { ProviderEmailVerificationMailer } from "./shared/mail/email-verification-mailer.js";
+import { LocalAudioStorage } from "./modules/audio/storage/local-audio-storage.js";
 
 export interface ContainerDependencies {
   db: Database;
@@ -255,21 +260,41 @@ export function createApp({
     ),
   );
 
+  const requireAdmin = new RequireRole(users);
+  const adminCatalogRateLimit = new RateLimitGuard(
+    limiters.create({
+      name: "admin-catalog-user",
+      points: env.RATE_LIMIT_ADMIN_CATALOG_MAX,
+      windowSeconds: CATALOG_WINDOW_SECONDS,
+    }),
+    byUser,
+  );
+
   const catalogAdminRoutes = new CatalogAdminRoutes(
     new CatalogAdminController(
       new CatalogAdminService(new DrizzleCatalogAdminRepository(db)),
     ),
     authenticate,
-    new RequireRole(users),
+    requireAdmin,
     validate,
-    new RateLimitGuard(
-      limiters.create({
-        name: "admin-catalog-user",
-        points: env.RATE_LIMIT_ADMIN_CATALOG_MAX,
-        windowSeconds: CATALOG_WINDOW_SECONDS,
-      }),
-      byUser,
-    ),
+    adminCatalogRateLimit,
+  );
+
+  const audioStorage = new LocalAudioStorage(env.AUDIO_STORAGE_DIR);
+  const audioAdminService = new AudioAdminService(
+    new DrizzleAudioAdminRepository(db),
+    audioStorage,
+    logger,
+  );
+  const audioAdminRoutes = new AudioAdminRoutes(
+    new AudioAdminController(audioAdminService),
+    audioAdminService,
+    audioStorage,
+    env.AUDIO_UPLOAD_MAX_BYTES,
+    authenticate,
+    requireAdmin,
+    validate,
+    adminCatalogRateLimit,
   );
 
   return new App({
@@ -278,6 +303,7 @@ export function createApp({
     authRoutes,
     catalogRoutes,
     catalogAdminRoutes,
+    audioAdminRoutes,
     notFoundHandler: new NotFoundHandler(),
     errorHandler: new ErrorHandler(),
     corsAllowedOrigins: env.CORS_ALLOWED_ORIGINS,

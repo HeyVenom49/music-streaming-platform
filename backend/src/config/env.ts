@@ -184,6 +184,15 @@ const envSchema = z
       .int()
       .positive()
       .default(120),
+
+    // Where uploaded source audio is stored, relative to the working directory.
+    AUDIO_STORAGE_DIR: z.string().min(1).default("var/audio"),
+    // Largest accepted source audio file (100 MiB).
+    AUDIO_UPLOAD_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(104_857_600),
   })
   .superRefine((data, ctx) => {
     if (

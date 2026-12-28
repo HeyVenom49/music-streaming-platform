@@ -12,3 +12,4 @@ docs
 frontend
 *.log
 .DS_Store
+backend/var

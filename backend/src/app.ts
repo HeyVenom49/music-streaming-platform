@@ -12,6 +12,7 @@ import type { AuthRoutes } from "./modules/auth/routes/auth.routes.js";
 import { noStore } from "./middleware/no-store.js";
 import type { CatalogRoutes } from "./modules/catalog/routes/catalog.routes.js";
 import type { CatalogAdminRoutes } from "./modules/catalog/routes/catalog-admin.routes.js";
+import type { AudioAdminRoutes } from "./modules/audio/routes/audio-admin.routes.js";
 
 /** Auth requests are a few hundred bytes; anything bigger is abuse. */
 const AUTH_BODY_LIMIT = "16kb";
@@ -24,6 +25,7 @@ export interface AppDependencies {
   authRoutes: AuthRoutes;
   catalogRoutes: CatalogRoutes;
   catalogAdminRoutes: CatalogAdminRoutes;
+  audioAdminRoutes: AudioAdminRoutes;
   notFoundHandler: NotFoundHandler;
   errorHandler: ErrorHandler;
   corsAllowedOrigins: readonly string[];
@@ -111,6 +113,7 @@ export class App {
     this.express.get("/health", this.deps.healthController.check);
     this.express.use("/api/v1/auth", this.deps.authRoutes.router);
     this.express.use("/api/v1/admin", this.deps.catalogAdminRoutes.router);
+    this.express.use("/api/v1/admin", this.deps.audioAdminRoutes.router);
     this.express.use("/api/v1", this.deps.catalogRoutes.router);
   }
 
