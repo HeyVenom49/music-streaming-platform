@@ -6,6 +6,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   albums,
   artists,
+  audioAssets,
   genres,
   tracks,
 } from "../../src/database/schema/index.js";
@@ -32,8 +33,27 @@ describe("CatalogAdminService", () => {
 
   const suffix = () => randomUUID().replaceAll("-", "").slice(0, 12);
 
+  async function insertReadyAudio(trackId: string) {
+    const id = randomUUID();
+    await testDb.insert(audioAssets).values({
+      id,
+      trackId,
+      sourceFileName: "master.wav",
+      mimeType: "audio/wav",
+      fileSizeBytes: 1024,
+      checksumSha256: "a".repeat(64),
+      storageProvider: "local",
+      storageKey: `originals/${trackId}/${id}`,
+      status: "ready",
+      isActive: true,
+    });
+  }
+
   afterEach(async () => {
     if (createdTrackIds.length > 0) {
+      await testDb
+        .delete(audioAssets)
+        .where(inArray(audioAssets.trackId, createdTrackIds));
       await testDb.delete(tracks).where(inArray(tracks.id, createdTrackIds));
       createdTrackIds.length = 0;
     }
@@ -117,6 +137,7 @@ describe("CatalogAdminService", () => {
     const processing = await service.updateTrackStatus(track.id, "processing");
     expect(processing.status).toBe("processing");
 
+    await insertReadyAudio(track.id);
     const published = await service.updateTrackStatus(track.id, "published");
     expect(published.status).toBe("published");
 
@@ -151,6 +172,30 @@ describe("CatalogAdminService", () => {
       "published",
     );
     expect(directPublish.status).toBe("published");
+  });
+
+  it("refuses to publish a track with no ready audio", async () => {
+    const id = suffix();
+    const track = await service.createTrack({
+      title: `cat-adm-svc-no-audio-${id}`,
+      durationMs: 180_000,
+      albumId: null,
+      discNumber: 1,
+      trackNumber: null,
+      isExplicit: false,
+      artists: [],
+      genres: [],
+    });
+    createdTrackIds.push(track.id);
+
+    await expect(
+      service.updateTrackStatus(track.id, "published"),
+    ).rejects.toMatchObject({
+      message: "Track has no ready audio asset",
+    });
+    await expect(
+      service.updateTrackStatus(track.id, "published"),
+    ).rejects.toBeInstanceOf(CatalogConflictError);
   });
 
   it("lists tracks across all statuses with limit + 1 lookahead pagination", async () => {
@@ -198,6 +243,7 @@ describe("CatalogAdminService", () => {
     });
     createdTrackIds.push(t1.id, t2.id, t3.id);
 
+    await insertReadyAudio(t2.id);
     await service.updateTrackStatus(t2.id, "published");
 
     const page1 = await service.listTracks({

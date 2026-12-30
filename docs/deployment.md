@@ -2,7 +2,7 @@
 
 How to build, migrate and run the backend. For auth behaviour, rate limits and
 logging, see [auth-operations.md](auth-operations.md). For the public catalog
-endpoints, see [catalog.md](catalog.md). For admin source audio upload, see
+endpoints, see [catalog.md](catalog.md). For admin source audio upload and processing, see
 [audio.md](audio.md).
 
 ## Current blocker for production
@@ -21,7 +21,7 @@ The mail layer is ready for it: see
 | Node.js    | 24 (`.nvmrc`, `engines`) | `engine-strict` rejects other majors |
 | PostgreSQL | 17                       |                                      |
 | Redis      | 7                        | Required in production (rate limits) |
-| Docker     | any recent version       | For the image                        |
+| Docker     | any recent version       | For the image and local FFmpeg       |
 
 ## 2. Local development
 
@@ -32,6 +32,9 @@ npm ci
 npm run db:migrate -w backend # drizzle-kit, development only
 npm run dev:backend
 ```
+
+Local audio processing needs a running Docker daemon because
+`.env.example` sets `AUDIO_FFMPEG_RUNNER=docker`.
 
 ## 3. Quality gates (same as CI)
 
@@ -52,7 +55,8 @@ docker build -f backend/Dockerfile -t sonara-api:<tag> .
 ```
 
 The image runs as the non-root `node` user, contains no `.env` and no dev
-tools, and has a built-in healthcheck on `GET /health/live`.
+tools, installs native `ffmpeg`/`ffprobe`, and has a built-in healthcheck on
+`GET /health/live`. Production must keep `AUDIO_FFMPEG_RUNNER=binary`.
 
 ## 5. Migrate the database (before every deploy)
 
@@ -103,8 +107,11 @@ Never bake secrets into the image or commit them; inject them at run time.
 - `GET /health` and `GET /health/ready` return `200` when the app can reach
   PostgreSQL, and `503` otherwise. Use these for load-balancer readiness.
 - On `SIGTERM` the server stops accepting requests, finishes in-flight ones,
-  stops the auth cleanup and audio reconciliation jobs, and closes the
-  connection pools.
+  stops the auth cleanup, audio reconciliation, and audio processing jobs,
+  and closes the connection pools. Stopping the processing job waits for the
+  current transcode. `AUDIO_FFMPEG_TIMEOUT_SECONDS` bounds that wait together
+  with the existing 10s shutdown force-exit. If force-exit wins, stale
+  recovery on the next start returns the asset to `uploaded`.
 
 ## 8. Scaling checklist
 
@@ -120,6 +127,11 @@ Never bake secrets into the image or commit them; inject them at run time.
   PostgreSQL; a per-instance local disk with a shared database is
   unsupported. Grace defaults: `AUDIO_RECONCILE_GRACE_MINUTES=15`,
   `AUDIO_RECONCILE_TEMP_GRACE_MINUTES=60`.
+- Local development uses `AUDIO_FFMPEG_RUNNER=docker` (see
+  `backend/.env.example`). The Docker daemon must be running; the host does
+  not need FFmpeg. CI installs native FFmpeg before tests. The processing
+  job (`AUDIO_PROCESS_INTERVAL_SECONDS`, default `10`, `0` disables it)
+  claims uploaded assets and writes one MP3 variant.
 
 ## 9. Adding a mail provider
 

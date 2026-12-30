@@ -105,21 +105,22 @@ export class AudioAdminService {
   public async delete(trackId: string, assetId: string): Promise<void> {
     await this.assertTrackExists(trackId);
 
-    const asset = await this.repository.findByTrackAndId(trackId, assetId);
-    if (!asset) {
+    const result = await this.repository.deleteAssetForTrack(trackId, assetId);
+    if (result.kind === "missing") {
       throw new AudioAssetNotFoundError();
     }
-
-    if (asset.status === "processing") {
+    if (result.kind === "processing") {
       throw new AudioAssetConflictError("Audio asset is processing");
     }
-
-    // Remove the row first so a leftover file cannot block a new upload.
-    if (!(await this.repository.deleteById(asset.id))) {
-      throw new AudioAssetNotFoundError();
+    if (result.kind === "published-ready") {
+      throw new AudioAssetConflictError(
+        "Unpublish the track before deleting its audio",
+      );
     }
 
-    await this.removeStoredFile(asset.id, asset.storageKey);
+    for (const storageKey of result.storageKeys) {
+      await this.removeStoredFile(assetId, storageKey);
+    }
   }
 
   private async assertTrackExists(trackId: string): Promise<void> {

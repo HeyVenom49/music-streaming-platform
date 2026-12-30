@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
-import { audioAssets, tracks } from "../../src/database/schema/index.js";
+import {
+  audioAssets,
+  audioVariants,
+  tracks,
+} from "../../src/database/schema/index.js";
 import { AudioAssetConflictError } from "../../src/modules/audio/errors/audio.errors.js";
 import { DrizzleAudioAdminRepository } from "../../src/modules/audio/repository/audio-admin.repository.js";
 import type { InsertAudioAssetInput } from "../../src/modules/audio/types/audio-admin.types.js";
@@ -184,14 +188,35 @@ describe("DrizzleAudioAdminRepository", () => {
     const ours = listed.filter((row) =>
       [stale.id, fresh.id, processing.id].includes(row.id),
     );
-    expect(ours).toEqual([
-      { id: stale.id, storageKey: staleInput.storageKey },
-    ]);
+    expect(ours).toEqual([{ id: stale.id, storageKey: staleInput.storageKey }]);
   });
 
   it("lists every storage key", async () => {
     const input = assetInput(await insertTrack());
     await repo.insertUploaded(input);
     expect(await repo.listStorageKeys()).toContain(input.storageKey);
+  });
+
+  it("lists variant storage keys with asset keys", async () => {
+    const input = assetInput(await insertTrack());
+    await repo.insertUploaded(input);
+    const variantKey = `variants/${input.id}/mp3-192`;
+    await testDb.insert(audioVariants).values({
+      audioAssetId: input.id,
+      format: "mp3",
+      codec: "mp3",
+      bitrateKbps: 192,
+      sampleRateHz: 44_100,
+      channels: 1,
+      mimeType: "audio/mpeg",
+      fileSizeBytes: 2048,
+      storageProvider: "local",
+      storageKey: variantKey,
+      status: "ready",
+    });
+
+    const keys = await repo.listStorageKeys();
+    expect(keys).toContain(input.storageKey);
+    expect(keys).toContain(variantKey);
   });
 });

@@ -212,6 +212,32 @@ const envSchema = z
       .min(1)
       .max(10_080)
       .default(60),
+
+    AUDIO_PROCESS_INTERVAL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(86_400)
+      .default(10),
+    AUDIO_FFMPEG_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(3600)
+      .default(600),
+    AUDIO_PROCESS_STALE_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(1440)
+      .default(15),
+    FFMPEG_PATH: z.string().min(1).default("ffmpeg"),
+    FFPROBE_PATH: z.string().min(1).default("ffprobe"),
+    AUDIO_FFMPEG_RUNNER: z.enum(["binary", "docker"]).default("binary"),
+    AUDIO_FFMPEG_IMAGE: z
+      .string()
+      .min(1)
+      .default("jrottenberg/ffmpeg:7.1-alpine"),
   })
   .superRefine((data, ctx) => {
     if (

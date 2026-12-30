@@ -13,7 +13,7 @@ export interface AudioStorage {
   tempDir(): string;
   /** True when the permanent object is present. */
   exists(storageKey: string): Promise<boolean>;
-  /** Permanent keys under originals/, same shape as the DB. */
+  /** Permanent keys under originals/ and variants/, same shape as the DB. */
   listPermanentKeys(): Promise<string[]>;
   /** Permanent file mtime in ms, or null if missing. */
   mtimeMs(storageKey: string): Promise<number | null>;

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { Logger } from "pino";
 
 import { App } from "./app.js";
@@ -30,6 +32,7 @@ import { DrizzleEmailVerificationRepository } from "./modules/auth/repository/em
 import { DrizzleCatalogRepository } from "./modules/catalog/repository/catalog.repository.js";
 import { DrizzleCatalogAdminRepository } from "./modules/catalog/repository/catalog-admin.repository.js";
 import { DrizzleAudioAdminRepository } from "./modules/audio/repository/audio-admin.repository.js";
+import { DrizzleAudioProcessingRepository } from "./modules/audio/repository/audio-processing.repository.js";
 import { AuthService } from "./modules/auth/services/auth.service.js";
 import { AuthSessionService } from "./modules/auth/services/auth-session.service.js";
 import { AuthTokenService } from "./modules/auth/services/auth-token.service.js";
@@ -42,6 +45,7 @@ import { CatalogService } from "./modules/catalog/services/catalog.service.js";
 import { CatalogAdminService } from "./modules/catalog/services/catalog-admin.service.js";
 import { AudioAdminService } from "./modules/audio/services/audio-admin.service.js";
 import { AudioReconciliationService } from "./modules/audio/services/audio-reconciliation.service.js";
+import { AudioProcessingService } from "./modules/audio/services/audio-processing.service.js";
 import { PeriodicJob } from "./shared/jobs/periodic-job.js";
 import type { Redis } from "ioredis";
 import { RateLimitGuard, byUser } from "./middleware/rate-limit.js";
@@ -50,6 +54,8 @@ import { createMailProvider } from "./shared/mail/mail-provider.js";
 import { ProviderPasswordResetMailer } from "./shared/mail/password-reset-mailer.js";
 import { ProviderEmailVerificationMailer } from "./shared/mail/email-verification-mailer.js";
 import { LocalAudioStorage } from "./modules/audio/storage/local-audio-storage.js";
+import { DockerAudioTranscoder } from "./modules/audio/transcode/docker-audio-transcoder.js";
+import { FfmpegAudioTranscoder } from "./modules/audio/transcode/ffmpeg-audio-transcoder.js";
 
 export interface ContainerDependencies {
   db: Database;
@@ -324,9 +330,10 @@ export function createJobs({
     { retentionDays: env.AUTH_CLEANUP_RETENTION_DAYS },
   );
 
+  const audioStorage = new LocalAudioStorage(env.AUDIO_STORAGE_DIR);
   const audioReconciliation = new AudioReconciliationService(
     new DrizzleAudioAdminRepository(db),
-    new LocalAudioStorage(env.AUDIO_STORAGE_DIR),
+    audioStorage,
     logger,
     {
       graceMinutes: env.AUDIO_RECONCILE_GRACE_MINUTES,
@@ -334,6 +341,28 @@ export function createJobs({
     },
   );
 
+  const timeoutMs = env.AUDIO_FFMPEG_TIMEOUT_SECONDS * 1000;
+  const transcoder =
+    env.AUDIO_FFMPEG_RUNNER === "docker"
+      ? new DockerAudioTranscoder({
+          dockerPath: "docker",
+          image: env.AUDIO_FFMPEG_IMAGE,
+          storageRoot: path.resolve(env.AUDIO_STORAGE_DIR),
+          timeoutMs,
+        })
+      : new FfmpegAudioTranscoder({
+          ffmpegPath: env.FFMPEG_PATH,
+          ffprobePath: env.FFPROBE_PATH,
+          timeoutMs,
+        });
+
+  const audioProcessing = new AudioProcessingService(
+    new DrizzleAudioProcessingRepository(db),
+    audioStorage,
+    transcoder,
+    logger,
+    { staleMinutes: env.AUDIO_PROCESS_STALE_MINUTES },
+  );
   return [
     new PeriodicJob(
       "auth-cleanup",
@@ -345,6 +374,12 @@ export function createJobs({
       "audio-reconciliation",
       env.AUDIO_RECONCILE_INTERVAL_MINUTES * 60_000,
       () => audioReconciliation.run(),
+      logger,
+    ),
+    new PeriodicJob(
+      "audio-processing",
+      env.AUDIO_PROCESS_INTERVAL_SECONDS * 1000,
+      () => audioProcessing.run(),
       logger,
     ),
   ];

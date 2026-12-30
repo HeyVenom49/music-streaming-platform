@@ -1,6 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -8,7 +15,11 @@ import { eq, inArray } from "drizzle-orm";
 import pino from "pino";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { audioAssets, tracks } from "../../src/database/schema/index.js";
+import {
+  audioAssets,
+  audioVariants,
+  tracks,
+} from "../../src/database/schema/index.js";
 import {
   AudioAssetConflictError,
   AudioAssetNotFoundError,
@@ -51,6 +62,41 @@ describe("AudioAdminService", () => {
       .update(audioAssets)
       .set({ status })
       .where(eq(audioAssets.id, assetId));
+  }
+
+  async function markReady(assetId: string) {
+    await testDb
+      .update(audioAssets)
+      .set({ status: "ready", isActive: true })
+      .where(eq(audioAssets.id, assetId));
+  }
+
+  async function setTrackStatus(
+    trackId: string,
+    status: "draft" | "published",
+  ) {
+    await testDb.update(tracks).set({ status }).where(eq(tracks.id, trackId));
+  }
+
+  async function storeVariant(assetId: string) {
+    const storageKey = `variants/${assetId}/mp3-192`;
+    const filePath = storage.resolve(storageKey);
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, Buffer.alloc(32, 1));
+    await testDb.insert(audioVariants).values({
+      audioAssetId: assetId,
+      format: "mp3",
+      codec: "mp3",
+      bitrateKbps: 192,
+      sampleRateHz: 44_100,
+      channels: 1,
+      mimeType: "audio/mpeg",
+      fileSizeBytes: 32,
+      storageProvider: "local",
+      storageKey,
+      status: "ready",
+    });
+    return storageKey;
   }
 
   const keyOf = (trackId: string, assetId: string) =>
@@ -184,6 +230,8 @@ describe("AudioAdminService", () => {
       listByTrackId: (id: string) => repo.listByTrackId(id),
       findByTrackAndId: (track: string, assetId: string) =>
         repo.findByTrackAndId(track, assetId),
+      deleteAssetForTrack: (id: string, assetId: string) =>
+        repo.deleteAssetForTrack(id, assetId),
       deleteById: (id: string) => repo.deleteById(id),
       listStaleUploaded: (createdBefore: Date) =>
         repo.listStaleUploaded(createdBefore),
@@ -258,6 +306,33 @@ describe("AudioAdminService", () => {
       TrackNotFoundError,
     );
     expect(await service.list(trackId)).toHaveLength(1);
+  });
+
+  it("refuses to delete the ready asset of a published track", async () => {
+    const trackId = await insertTrack();
+    const asset = await service.upload(trackId, await tempUpload(tinyWav()));
+    await markReady(asset.id);
+    await setTrackStatus(trackId, "published");
+
+    await expect(service.delete(trackId, asset.id)).rejects.toThrow(
+      "Unpublish the track before deleting its audio",
+    );
+    expect(await service.list(trackId)).toHaveLength(1);
+  });
+
+  it("deletes a ready asset after unpublish and removes original and variant files", async () => {
+    const trackId = await insertTrack();
+    const asset = await service.upload(trackId, await tempUpload(tinyWav()));
+    await markReady(asset.id);
+    await setTrackStatus(trackId, "published");
+    const variantKey = await storeVariant(asset.id);
+    await setTrackStatus(trackId, "draft");
+
+    await service.delete(trackId, asset.id);
+
+    expect(await service.list(trackId)).toEqual([]);
+    expect(existsSync(storage.resolve(keyOf(trackId, asset.id)))).toBe(false);
+    expect(existsSync(storage.resolve(variantKey))).toBe(false);
   });
 
   it("refuses to delete a processing asset", async () => {

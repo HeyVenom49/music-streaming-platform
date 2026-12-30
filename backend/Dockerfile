@@ -21,6 +21,8 @@ RUN npm ci --workspace backend --include-workspace-root=false --omit=dev
 FROM node:24-slim
 ENV NODE_ENV=production
 WORKDIR /app
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/backend/dist ./backend/dist
 COPY --chown=node:node backend/package.json backend/

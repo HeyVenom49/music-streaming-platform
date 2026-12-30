@@ -30,6 +30,12 @@ export interface StaleUploadedAsset {
   storageKey: string;
 }
 
+export type DeleteAssetResult =
+  | { kind: "deleted"; storageKeys: string[] }
+  | { kind: "missing" }
+  | { kind: "processing" }
+  | { kind: "published-ready" };
+
 export interface InsertAudioAssetInput {
   id: string;
   trackId: string;
@@ -52,6 +58,10 @@ export interface AudioAdminRepository {
     trackId: string,
     assetId: string,
   ): Promise<StoredAudioAsset | null>;
+  deleteAssetForTrack(
+    trackId: string,
+    assetId: string,
+  ): Promise<DeleteAssetResult>;
   deleteById(assetId: string): Promise<boolean>;
   listStaleUploaded(createBefore: Date): Promise<StaleUploadedAsset[]>;
   listStorageKeys(): Promise<string[]>;

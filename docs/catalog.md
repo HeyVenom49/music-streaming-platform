@@ -157,14 +157,22 @@ Tracks are always created in `draft` status and transition via
 
 Setting a track to its current status is an idempotent `200` no-op. Disallowed
 transitions (such as `published → processing` or `unavailable → processing`)
-return `409` `CONFLICT`. Publishing a track makes it immediately visible on
-public `/api/v1/tracks` and `/api/v1/albums/:id`; moving it out of `published`
-hides it again immediately.
+return `409` `CONFLICT`. A transition to `published` from any other status
+succeeds only when the track has an audio asset with `isActive: true` and
+`status: "ready"`. Otherwise the response is `409` `"Track has no ready audio
+asset"`. Publishing a track makes it immediately visible on public
+`/api/v1/tracks` and `/api/v1/albums/:id`; moving it out of `published` hides
+it again immediately. Existing published tracks that have no ready asset stay
+published until an admin changes status or tries to publish again.
 
 ### Conflict (`409 CONFLICT`) responses
 
 - Duplicate genre `slug` on create or update
 - Duplicate `(albumId, discNumber, trackNumber)` on track create or update
 - Disallowed track status transition
+- Publishing a track that has no active ready audio asset
+  (`"Track has no ready audio asset"`)
+- Deleting the active ready audio asset of a published track
+  (`"Unpublish the track before deleting its audio"`)
 - Deleting an artist referenced by albums or tracks, an album that still has
   tracks, or a track that still has audio assets

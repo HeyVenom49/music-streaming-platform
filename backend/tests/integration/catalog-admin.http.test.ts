@@ -10,6 +10,7 @@ import { createApp } from "../../src/container.js";
 import {
   albums,
   artists,
+  audioAssets,
   genres,
   tracks,
   users,
@@ -78,8 +79,27 @@ describe("Catalog admin API (HTTP)", () => {
     return { userId, accessToken };
   }
 
+  async function insertReadyAudio(trackId: string) {
+    const id = randomUUID();
+    await testDb.insert(audioAssets).values({
+      id,
+      trackId,
+      sourceFileName: "master.wav",
+      mimeType: "audio/wav",
+      fileSizeBytes: 1024,
+      checksumSha256: "a".repeat(64),
+      storageProvider: "local",
+      storageKey: `originals/${trackId}/${id}`,
+      status: "ready",
+      isActive: true,
+    });
+  }
+
   afterEach(async () => {
     if (createdTrackIds.length > 0) {
+      await testDb
+        .delete(audioAssets)
+        .where(inArray(audioAssets.trackId, createdTrackIds));
       await testDb.delete(tracks).where(inArray(tracks.id, createdTrackIds));
       createdTrackIds.length = 0;
     }
@@ -224,6 +244,18 @@ describe("Catalog admin API (HTTP)", () => {
     expect(
       adminDraftList.body.data.items.map((t: { id: string }) => t.id),
     ).toEqual([trackId]);
+
+    const unpublished = await request(app)
+      .patch(`${ADMIN_BASE}/tracks/${trackId}/status`)
+      .set("Authorization", auth)
+      .send({ status: "published" });
+    expect(unpublished.status).toBe(409);
+    expect(unpublished.body.error).toEqual({
+      code: "CONFLICT",
+      message: "Track has no ready audio asset",
+    });
+
+    await insertReadyAudio(trackId);
 
     // 3. Publish -> visible publicly
     const publishRes = await request(app)

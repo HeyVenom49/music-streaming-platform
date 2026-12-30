@@ -4,6 +4,7 @@ import type { Database, DbClient } from "../../../config/database.js";
 import {
   albums,
   artists,
+  audioAssets,
   genres,
   trackArtists,
   trackGenres,
@@ -381,14 +382,40 @@ export class DrizzleCatalogAdminRepository implements CatalogAdminRepository {
     id: string,
     status: TrackStatus,
   ): Promise<AdminTrackView | null> {
-    const [updated] = await this.db
-      .update(tracks)
-      .set({ status, updatedAt: new Date() })
-      .where(eq(tracks.id, id))
-      .returning({ id: tracks.id });
+    return this.db.transaction(async (tx) => {
+      const [track] = await tx
+        .select({ id: tracks.id, status: tracks.status })
+        .from(tracks)
+        .where(eq(tracks.id, id))
+        .for("update");
 
-    if (!updated) return null;
-    return this.findTrackById(updated.id);
+      if (!track) return null;
+
+      if (status === "published" && track.status !== "published") {
+        const [ready] = await tx
+          .select({ id: audioAssets.id })
+          .from(audioAssets)
+          .where(
+            and(
+              eq(audioAssets.trackId, id),
+              eq(audioAssets.isActive, true),
+              eq(audioAssets.status, "ready"),
+            ),
+          )
+          .limit(1);
+
+        if (!ready) {
+          throw new CatalogConflictError("Track has no ready audio asset");
+        }
+      }
+
+      await tx
+        .update(tracks)
+        .set({ status, updatedAt: new Date() })
+        .where(eq(tracks.id, id));
+
+      return this.findTrackById(id, tx);
+    });
   }
 
   public async deleteTrack(id: string): Promise<boolean> {

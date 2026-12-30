@@ -84,6 +84,18 @@ describe("LocalAudioStorage", () => {
     expect(await storage.listPermanentKeys()).toEqual([storageKey]);
   });
 
+  it("lists permanent keys under originals and variants", async () => {
+    const originalKey = key();
+    const variantKey = `variants/${randomUUID()}/mp3-192`;
+
+    await storage.save(await tempFile(), originalKey);
+    await storage.save(await tempFile("variant-bytes"), variantKey);
+
+    expect((await storage.listPermanentKeys()).sort()).toEqual(
+      [originalKey, variantKey].sort(),
+    );
+  });
+
   it("lists and deletes a temp file inside tmp only", async () => {
     const temp = await tempFile();
     const listed = await storage.listTempFiles();

@@ -73,6 +73,9 @@ jobs:
       - name: Type-check source
         run: npm run typecheck -w backend
 
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Type-check tests
         run: npm run typecheck:tests -w backend
 

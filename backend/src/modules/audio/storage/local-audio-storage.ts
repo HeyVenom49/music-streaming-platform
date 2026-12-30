@@ -69,8 +69,15 @@ export class LocalAudioStorage implements AudioStorage {
   }
 
   public async listPermanentKeys(): Promise<string[]> {
-    const originals = path.join(this.rootDir, "originals");
-    return this.collectFiles(originals, "originals");
+    const originals = await this.collectFiles(
+      path.join(this.rootDir, "originals"),
+      "originals",
+    );
+    const variants = await this.collectFiles(
+      path.join(this.rootDir, "variants"),
+      "variants",
+    );
+    return [...originals, ...variants];
   }
 
   public async listTempFiles(): Promise<

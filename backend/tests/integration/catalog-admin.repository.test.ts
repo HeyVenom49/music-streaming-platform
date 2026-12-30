@@ -28,6 +28,24 @@ describe("DrizzleCatalogAdminRepository", () => {
 
   const suffix = () => randomUUID().replaceAll("-", "").slice(0, 12);
 
+  async function insertReadyAudio(trackId: string) {
+    const [asset] = await testDb
+      .insert(audioAssets)
+      .values({
+        trackId,
+        sourceFileName: "master.wav",
+        mimeType: "audio/wav",
+        fileSizeBytes: 1024,
+        checksumSha256: "a".repeat(64),
+        storageProvider: "local",
+        storageKey: `cat-adm-repo-ready/${trackId}/${randomUUID()}`,
+        status: "ready",
+        isActive: true,
+      })
+      .returning({ id: audioAssets.id });
+    createdAudioAssetIds.push(asset.id);
+  }
+
   afterEach(async () => {
     if (createdAudioAssetIds.length > 0) {
       await testDb
@@ -324,9 +342,16 @@ describe("DrizzleCatalogAdminRepository", () => {
     });
     expect(updated?.artists.map((a) => a.id)).toEqual([a2.id]);
 
-    // Status update + admin list filter by status
+    await expect(repo.updateTrackStatus(track.id, "published")).rejects.toThrow(
+      "Track has no ready audio asset",
+    );
+
+    await insertReadyAudio(track.id);
     const published = await repo.updateTrackStatus(track.id, "published");
     expect(published?.status).toBe("published");
+    await expect(
+      repo.updateTrackStatus(track.id, "published"),
+    ).resolves.toMatchObject({ status: "published" });
 
     const draftOnAlbum = await repo.createTrack({
       title: `cat-adm-repo-ut-draft-${id}`,

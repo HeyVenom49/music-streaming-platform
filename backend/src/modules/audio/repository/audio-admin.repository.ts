@@ -1,13 +1,18 @@
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 
 import type { Database, DbClient } from "../../../config/database.js";
-import { audioAssets, tracks } from "../../../database/schema/index.js";
+import {
+  audioAssets,
+  audioVariants,
+  tracks,
+} from "../../../database/schema/index.js";
 import { TrackNotFoundError } from "../../catalog/errors/catalog.errors.js";
 import { AudioAssetConflictError } from "../errors/audio.errors.js";
 import type {
   AudioAdminRepository,
   AudioAssetStatus,
   AudioAssetView,
+  DeleteAssetResult,
   InsertAudioAssetInput,
   StaleUploadedAsset,
   StoredAudioAsset,
@@ -109,6 +114,59 @@ export class DrizzleAudioAdminRepository implements AudioAdminRepository {
     return Boolean(deleted);
   }
 
+  public async deleteAssetForTrack(
+    trackId: string,
+    assetId: string,
+  ): Promise<DeleteAssetResult> {
+    return this.db.transaction(async (tx) => {
+      const [track] = await tx
+        .select({ id: tracks.id, status: tracks.status })
+        .from(tracks)
+        .where(eq(tracks.id, trackId))
+        .for("update");
+
+      if (!track) return { kind: "missing" };
+
+      const [asset] = await tx
+        .select({
+          id: audioAssets.id,
+          status: audioAssets.status,
+          isActive: audioAssetColumns.isActive,
+          storageKey: audioAssets.storageKey,
+        })
+        .from(audioAssets)
+        .where(
+          and(eq(audioAssets.trackId, trackId), eq(audioAssets.id, assetId)),
+        )
+        .limit(1);
+
+      if (!asset) return { kind: "missing" };
+      if (asset.status === "processing") return { kind: "processing" };
+      if (
+        track.status === "published" &&
+        asset.isActive &&
+        asset.status === "ready"
+      ) {
+        return { kind: "published-ready" };
+      }
+
+      const variantRows = await tx
+        .select({ storageKey: audioVariants.storageKey })
+        .from(audioVariants)
+        .where(eq(audioVariants.audioAssetId, assetId));
+
+      await tx.delete(audioAssets).where(eq(audioAssets.id, assetId));
+
+      return {
+        kind: "deleted",
+        storageKeys: [
+          asset.storageKey,
+          ...variantRows.map((row) => row.storageKey),
+        ],
+      };
+    });
+  }
+
   public async listStaleUploaded(
     createBefore: Date,
   ): Promise<StaleUploadedAsset[]> {
@@ -127,11 +185,17 @@ export class DrizzleAudioAdminRepository implements AudioAdminRepository {
   }
 
   public async listStorageKeys(): Promise<string[]> {
-    const rows = await this.db
+    const assetRows = await this.db
       .select({ storageKey: audioAssets.storageKey })
       .from(audioAssets);
+    const variantRows = await this.db
+      .select({ storageKey: audioVariants.storageKey })
+      .from(audioVariants);
 
-    return rows.map((row) => row.storageKey);
+    return [
+      ...assetRows.map((row) => row.storageKey),
+      ...variantRows.map((row) => row.storageKey),
+    ];
   }
 
   private async findBlockingAsset(

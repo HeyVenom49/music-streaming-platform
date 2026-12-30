@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync } from "node:fs";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -11,7 +11,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { env, type Env } from "../../src/config/env.js";
 import { createApp } from "../../src/container.js";
-import { audioAssets, tracks, users } from "../../src/database/schema/index.js";
+import {
+  audioAssets,
+  audioVariants,
+  tracks,
+  users,
+} from "../../src/database/schema/index.js";
 import { flacHeader, mp3Header, tinyWav } from "../fixtures/audio.js";
 import { closeTestDatabase, testDb } from "../setup/database.js";
 
@@ -192,6 +197,66 @@ describe("Audio admin API (HTTP)", () => {
 
     expect((await upload(trackId, wav)).status).toBe(201);
     expect(await tempFiles()).toEqual([]);
+  });
+
+  it("refuses to delete the ready asset of a published track", async () => {
+    const trackId = await insertTrack();
+    const assetId = (await upload(trackId, tinyWav())).body.data.id as string;
+    await testDb
+      .update(audioAssets)
+      .set({ status: "ready", isActive: true })
+      .where(eq(audioAssets.id, assetId));
+    await testDb
+      .update(tracks)
+      .set({ status: "published" })
+      .where(eq(tracks.id, trackId));
+
+    const res = await request(app)
+      .delete(`${url(trackId)}/${assetId}`)
+      .set("Authorization", admin);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toEqual({
+      code: "CONFLICT",
+      message: "Unpublish the track before deleting its audio",
+    });
+  });
+
+  it("deletes a ready asset after unpublish and removes original and variant files", async () => {
+    const trackId = await insertTrack();
+    const assetId = (await upload(trackId, tinyWav())).body.data.id as string;
+    const originalPath = path.join(storageDir, "originals", trackId, assetId);
+    const variantKey = `variants/${assetId}/mp3-192`;
+    const variantPath = path.join(storageDir, variantKey);
+    await testDb
+      .update(audioAssets)
+      .set({ status: "ready", isActive: true })
+      .where(eq(audioAssets.id, assetId));
+    await mkdir(path.dirname(variantPath), { recursive: true });
+    await writeFile(variantPath, Buffer.alloc(32, 1));
+    await testDb.insert(audioVariants).values({
+      audioAssetId: assetId,
+      format: "mp3",
+      codec: "mp3",
+      bitrateKbps: 192,
+      sampleRateHz: 44_100,
+      channels: 1,
+      mimeType: "audio/mpeg",
+      fileSizeBytes: 32,
+      storageProvider: "local",
+      storageKey: variantKey,
+      status: "ready",
+    });
+    await testDb
+      .update(tracks)
+      .set({ status: "draft" })
+      .where(eq(tracks.id, trackId));
+
+    const removed = await request(app)
+      .delete(`${url(trackId)}/${assetId}`)
+      .set("Authorization", admin);
+    expect(removed.status).toBe(204);
+    expect(existsSync(originalPath)).toBe(false);
+    expect(existsSync(variantPath)).toBe(false);
   });
 
   it.each([

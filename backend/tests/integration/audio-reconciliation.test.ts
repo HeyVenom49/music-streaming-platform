@@ -8,7 +8,11 @@ import { eq, inArray } from "drizzle-orm";
 import pino from "pino";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { audioAssets, tracks } from "../../src/database/schema/index.js";
+import {
+  audioAssets,
+  audioVariants,
+  tracks,
+} from "../../src/database/schema/index.js";
 import { DrizzleAudioAdminRepository } from "../../src/modules/audio/repository/audio-admin.repository.js";
 import { AudioReconciliationService } from "../../src/modules/audio/services/audio-reconciliation.service.js";
 import type { AudioStorage } from "../../src/modules/audio/storage/audio-storage.js";
@@ -237,6 +241,45 @@ describe("AudioReconciliationService", () => {
 
     expect(result.tempFilesRemoved).toBe(1);
     expect(existsSync(staleTemp)).toBe(false);
+  });
+
+  it("deletes a stale orphan variant file", async () => {
+    const storageKey = `variants/${randomUUID()}/mp3-192`;
+    const filePath = await writePermanent(storageKey, 16);
+
+    const result = await service.run();
+
+    expect(result.permanentFilesRemoved).toBe(1);
+    expect(existsSync(filePath)).toBe(false);
+  });
+
+  it("leaves a ready asset and its variant file", async () => {
+    const input = await insertAsset(await insertTrack(), {
+      createdAt: new Date(Date.now() - 16 * 60_000),
+      status: "ready",
+      withFile: true,
+    });
+    const variantKey = `variants/${input.id}/mp3-192`;
+    const variantPath = await writePermanent(variantKey, 16);
+    await testDb.insert(audioVariants).values({
+      audioAssetId: input.id,
+      format: "mp3",
+      codec: "mp3",
+      bitrateKbps: 192,
+      sampleRateHz: 44_100,
+      channels: 1,
+      mimeType: "audio/mpeg",
+      fileSizeBytes: 2048,
+      storageProvider: "local",
+      storageKey: variantKey,
+      status: "ready",
+    });
+
+    await service.run();
+
+    expect(await repo.findByTrackAndId(input.trackId, input.id)).not.toBeNull();
+    expect(existsSync(storage.resolve(input.storageKey))).toBe(true);
+    expect(existsSync(variantPath)).toBe(true);
   });
 
   it("rejects invalid configuration", () => {
